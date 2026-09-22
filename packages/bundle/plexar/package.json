@@ -1,0 +1,20 @@
+{
+  "name": "@plexar/dsh-plexar",
+  "description": "Plexar coding profile: dsh-base + dsh-headless routed to the Plexar rig (qwen3.8-27b), with every DeepSeek-cloud row switched off",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "cordis.patch.yml"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

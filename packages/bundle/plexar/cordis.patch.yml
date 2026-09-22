@@ -1,0 +1,71 @@
+# @plexar/dsh-plexar — the Plexar coding bundle.
+#
+# Applies OVER dsh-base + dsh-headless (profile order: base, headless, plexar).
+# It edits no upstream file: every line here is an id-targeted override or a
+# disable against rows those two bundles already declare. Trim = compose.
+#
+# Env:
+#   PLEXAR_HARNESS_KEY  bearer key minted by the rig (required off-loopback)
+#   PLEXAR_RIG_URL      rig base, default http://192.168.2.228:8760
+#   PLEXAR_MODEL        served_model_name, default qwen3.8-27b
+
+# ---- model route: the rig, via the OpenAI-compatible adapter --------------
+- id: llm-pi-ai
+  config:
+    providers:
+      plexar:
+        displayName: Plexar Rig
+        apiKeyEnv: PLEXAR_HARNESS_KEY
+        api: openai-completions
+        baseURL: !!js (process.env.PLEXAR_RIG_URL ?? 'http://192.168.2.228:8760') + '/v1'
+        retryPolicy:
+          mode: normal
+          maxRetries: 2
+        models:
+          - id: !!js process.env.PLEXAR_MODEL ?? 'qwen3.8-27b'
+            name: Plexar Qwen
+            contextWindow: 131072
+            maxTokens: 16384
+
+- id: agent-default-model
+  config:
+    provider: plexar
+    model: !!js process.env.PLEXAR_MODEL ?? 'qwen3.8-27b'
+
+# ---- persona ------------------------------------------------------------------
+- id: system-prompt
+  config:
+    personaPrefix: >-
+      You are Plexar, a coding agent running on a self-hosted {{model}} model.
+      Work in the repository you are given. Prefer reading files and running
+      commands over guessing.
+    personaSuffix: Your working directory is {{cwd}}.
+
+# ---- DeepSeek-cloud rows: off. Nothing in base injects these services. -------
+- id: llm-deepseek
+  disabled: true
+- id: deepseek-llm-api-extensions
+  disabled: true
+# these two hard-inject deepseekLlmApiExtensions and would wait forever
+- id: plugin-package-inventory-deepseek
+  disabled: true
+- id: session-log-deepseek
+  disabled: true
+- id: deepseek-account
+  disabled: true
+- id: web-search-deepseek
+  disabled: true
+- id: session-telemetry-otel
+  disabled: true
+
+# ---- surface trim: no plugin marketplace, no ralph loop, no web search ------
+- id: plugin-manager
+  disabled: true
+- id: tool-plugin-manager
+  disabled: true
+- id: tool-ralph
+  disabled: true
+- id: tool-web
+  config:
+    fetch: true
+    search: false
