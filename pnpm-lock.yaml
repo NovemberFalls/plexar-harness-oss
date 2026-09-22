@@ -2154,7 +2154,11 @@ importers:
         specifier: workspace:*
         version: link:../../session-query/session-query
 
-  packages/bundle/plexar: {}
+  packages/bundle/plexar:
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
 
   packages/bundle/sdk-app:
     dependencies:
