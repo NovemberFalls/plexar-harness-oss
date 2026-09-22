@@ -69,3 +69,8 @@
   config:
     fetch: true
     search: false
+
+# ---- no "configure the official DeepSeek provider" onboarding ---------------
+- id: ui-settings-models
+  config:
+    credentialOnboarding: false
