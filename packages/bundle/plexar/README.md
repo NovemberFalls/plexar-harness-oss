@@ -53,3 +53,9 @@ skills, plan mode, compaction, subagents, MCP, web fetch.
   "Plexar Harness", scope guest, models `*`, visible in the plexar-llm console key table.
   Stored in Len's Windows user env; new shells pick it up, existing ones need a restart.
 - **WireGuard.** The work VPN hijacks `192.168.2.0/24`; if the rig times out, drop the tunnel.
+
+## Studio (SDK over stdio)
+
+Profile `plexar-sdk` = base + sdk-app + this bundle. Contract: `docs/plexar/07-studio-api-contract.md`.
+Reference client: `studio/plexar_harness_client.py`. After every upstream merge run
+`python packages/bundle/plexar/studio/check_api_drift.py`; exit 1 means the wire moved.
