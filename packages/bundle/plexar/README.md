@@ -4,6 +4,13 @@ The Plexar coding profile for DeepSeek Harness. One patch file, applied over
 `dsh-base` and `dsh-headless`; no upstream file is edited. Trimming means
 composing a smaller tree, not deleting code.
 
+## Web UI (interactive)
+
+Profile `plexar-web` = base + web-app + this bundle, plus a profile patch disabling
+`account-controller` and `ui-settings-account` (they hard-inject the DeepSeek account
+service). Needs a built tree: `pnpm run build` (Node 24). Then `pnpm dsh --profile plexar-web`
+opens `http://127.0.0.1:3080`.
+
 ## Install (once)
 
 ```sh
@@ -42,6 +49,7 @@ skills, plan mode, compaction, subagents, MCP, web fetch.
   `node --import file:///C:/Code/Personal/plexar-harness/node_modules/tsx/dist/esm/index.mjs C:/Code/Personal/plexar-harness/apps/cli/src/bin.ts --profile plexar "<task>"`.
 - **`typert-loader` warns "1 entry did not activate"** in source mode because `lib/typert.host.js`
   is unbuilt. Harmless for headless runs; goes away with a built `lib/`.
-- **Rig key.** Off-loopback the rig requires a bearer. Mint a dedicated `PLEXAR_HARNESS_KEY`
-  from the rig owner console; the gate ran on `PLEXAR_BENCH_KEY` as a stand-in.
+- **Rig key.** Off-loopback the rig requires a bearer. `PLEXAR_HARNESS_KEY` is minted (2026-09-22): rig key `key_9dfcca42cccd49db`, label
+  "Plexar Harness", scope guest, models `*`, visible in the plexar-llm console key table.
+  Stored in Len's Windows user env; new shells pick it up, existing ones need a restart.
 - **WireGuard.** The work VPN hijacks `192.168.2.0/24`; if the rig times out, drop the tunnel.
