@@ -17,3 +17,10 @@ foreach ($p in $profiles.Keys) {
   if (Test-Path $patch) { Copy-Item $patch "$dir\cordis.patch.yml" -Force }
   Write-Host "profile $p ready"
 }
+# Put the `plexar` terminal client on the user PATH (idempotent); new terminals pick it up.
+$cli = "$root\packages\bundle\plexar\cli"
+$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+if (-not (($userPath -split ';') -contains $cli)) {
+  [Environment]::SetEnvironmentVariable('Path', ($userPath.TrimEnd(';') + ";$cli"), 'User')
+  Write-Host "added $cli to the user PATH; open a new terminal to run plexar"
+} else { Write-Host "plexar already on the user PATH" }
