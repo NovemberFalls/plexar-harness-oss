@@ -95,7 +95,8 @@ wired a prompt fails closed.
 - **Live sessions are not listed.** `session/list` returns persisted, inactive sessions. Studio already knows which sessions its runtime has open.
 - **No delete, fork, or load.** Upstream rejects them.
 - **One prompt in flight per session.** Queue in Studio, or cancel first.
-- **No slash commands over ACP.** `/compact` and `/goal` exist in the Web UI only. Skills are reached by asking the model, which loads them through its `skill` tool.
+- **Slash commands ride `session/prompt`.** A prompt that is exactly one text block starting with `/` and naming a registered harness command (`/permission`, `/compact`, `/goal`, `/feedback`, ...) runs that command instead of a model turn. The result arrives as one `agent_message_chunk` and the prompt returns `end_turn`. Unregistered `/...` text goes to the model unchanged. Plexar change to `packages/acp/acp/src/session.ts` (`runCommand`), 2026-09-23.
+- **Permissions are per session.** `/permission` lists presets; `/permission read-only|workspace-write|danger-full-access` switches the current session in place, recorded in its log. `DSH_PERMISSION_MODE` only sets the default for new sessions.
 
 ## Keeping it current
 
