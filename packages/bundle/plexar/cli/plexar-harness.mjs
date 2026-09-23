@@ -281,7 +281,6 @@ class App {
       version: VERSION,
       model: optionLabel(this.configOptions, 'model'),
       effort: optionLabel(this.configOptions, 'reasoning_effort').toLowerCase().replace('provider default', 'default'),
-      mode: MODE_COLOR[this.pendingMode.id](this.pendingMode.label),
       cwd: this.runtime.workspace,
     });
     const hint = this.tty ? '' : style.dim('  /help for commands · shift+tab cycles permissions · ctrl-c cancels a turn\n\n');

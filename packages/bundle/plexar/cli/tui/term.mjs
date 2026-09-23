@@ -14,6 +14,7 @@ export const PALETTE = {
   gunmetal: [74, 84, 92],
   gunmetalLight: [128, 138, 146],
   text: [222, 226, 230],
+  ink: [34, 38, 42],
 };
 
 const ESC = '\x1b[';
@@ -25,6 +26,19 @@ const ESC = '\x1b[';
  */
 export function fg(rgb, text) {
   return colorOn ? `${ESC}38;2;${rgb[0]};${rgb[1]};${rgb[2]}m${text}${ESC}39m` : text;
+}
+
+/**
+ * Reversed badge: `text` on a colored background, for values that should stand out (the model).
+ * @param {number[]} back - background RGB
+ * @param {number[]} front - text RGB
+ * @param {string} text
+ * @returns {string}
+ */
+export function badge(back, front, text) {
+  return colorOn
+    ? `${ESC}48;2;${back[0]};${back[1]};${back[2]}m${ESC}38;2;${front[0]};${front[1]};${front[2]}m ${text} ${ESC}39m${ESC}49m`
+    : text;
 }
 
 /** @returns {string} text in bold */

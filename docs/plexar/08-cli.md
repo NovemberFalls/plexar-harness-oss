@@ -9,7 +9,7 @@ Source: `packages/bundle/plexar/cli/`. Plain Node ESM with no dependencies and n
 | `plexar-harness.mjs` | Entry point: argument parsing, the input loop, slash commands, permission prompts |
 | `acp.mjs` | `HarnessRuntime`: spawns the profile and speaks JSON-RPC 2.0, one frame per line, on the child's stdio |
 | `render.mjs` | Draws each `session/update` kind; `style` ANSI helpers |
-| `logo.mjs` | The launch header (three lines: version, model · effort · mode, folder) and the attention mark (an exclamation mark in a hexagon, orange gradient) shown only on the folder-trust screen |
+| `logo.mjs` | The launch header (three lines: version; the model as a light-orange badge · effort; folder — the mode lives in the status line) and the attention mark (an exclamation mark in a hexagon, orange gradient) shown only on the folder-trust screen |
 | `tui/` | The terminal UI: `term.mjs` palette and escapes, `keys.mjs` raw-mode key router, `composer.mjs` framed input with the `/` menu, `select.mjs` arrow-key choices, `spinner.mjs` animated working line, `phrases.mjs` its 100 status lines |
 | `settings.mjs` | Trusted folders and the last permission mode, in `~/.dsh/plexar-harness.json` |
 | `plexar-harness.cmd`, `plexar-harness` | Launchers for Windows and POSIX shells |

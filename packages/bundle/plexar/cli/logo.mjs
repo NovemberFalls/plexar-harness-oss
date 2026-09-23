@@ -2,7 +2,7 @@
  * Launch header (three text lines) and the Plexar attention mark, an exclamation mark in a hexagon.
  * The mark appears only where a permission is being asked: the folder-trust screen.
  */
-import { PALETTE, bold, dim, fg, gradient } from './tui/term.mjs';
+import { PALETTE, badge, bold, dim, gradient } from './tui/term.mjs';
 
 // Half-block art, one row per line; each row is colored from deep to light orange, rows get lighter downward.
 const MARK = [' ▄▀█▀▄ ', '█  █  █', '█  ▄  █', ' ▀▄▄▄▀ '];
@@ -14,13 +14,14 @@ const ROW_COLORS = [
 ];
 
 /**
- * @param {{version: string, model: string, effort: string, mode: string, cwd: string}} facts
+ * The permission mode is not repeated here; the status line under the composer shows it.
+ * @param {{version: string, model: string, effort: string, cwd: string}} facts
  * @returns {string} the header, newline-terminated
  */
-export function header({ version, model, effort, mode, cwd }) {
+export function header({ version, model, effort, cwd }) {
   const lines = [
     `${bold(gradient('Plexar Harness'))} ${dim(`v${version}`)}`,
-    `${fg(PALETTE.text, model)} ${dim('·')} effort ${effort} ${dim('·')} ${mode}`,
+    `${badge(PALETTE.orangeLight, PALETTE.ink, model)} ${dim('·')} effort ${effort}`,
     dim(cwd),
   ];
   return `\n${lines.map((line) => ` ${line}`).join('\n')}\n\n`;
