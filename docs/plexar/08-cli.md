@@ -115,6 +115,12 @@ Permission requests (`session/request_permission`) list the harness's options by
 | `0` | Interactive session ended normally, or `-p` finished with `end_turn` |
 | `1` | `-p` ended with any other stop reason, a bad flag, or the harness exited or failed to start (the last harness stderr lines are printed) |
 
+## Tests
+
+- `node packages/bundle/plexar/cli/tests/tui.test.mjs`: keyless. A small VT emulator replays the composer and select output at 60 columns and checks one frame stays on screen, rows fit the window, and the prompt markers.
+- `python packages/bundle/plexar/cli/tests/live_gate.py`: needs the rig and `PLEXAR_HARNESS_KEY`. 24 end-to-end checks through the real harness.
+- QA master and pass ledger: [`qa/QA_PLAN.md`](qa/QA_PLAN.md), [`qa/QA_PASSED.md`](qa/QA_PASSED.md).
+
 ## Limits
 
 - No session titles: ACP does not carry them (`07-studio-api-contract.md`, "Cannot / does not"). `/sessions` shows ids.
