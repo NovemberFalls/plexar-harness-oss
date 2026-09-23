@@ -9,7 +9,7 @@ Source: `packages/bundle/plexar/cli/`. Plain Node ESM with no dependencies and n
 | `plexar-harness.mjs` | Entry point: argument parsing, the input loop, slash commands, permission prompts |
 | `acp.mjs` | `HarnessRuntime`: spawns the profile and speaks JSON-RPC 2.0, one frame per line, on the child's stdio |
 | `render.mjs` | Draws each `session/update` kind; `style` ANSI helpers |
-| `logo.mjs` | The launch header: the Plexar mark (an exclamation mark in a hexagon, orange gradient) beside version, model, effort, mode and folder |
+| `logo.mjs` | The launch header (three lines: version, model · effort · mode, folder) and the attention mark (an exclamation mark in a hexagon, orange gradient) shown only on the folder-trust screen |
 | `tui/` | The terminal UI: `term.mjs` palette and escapes, `keys.mjs` raw-mode key router, `composer.mjs` framed input with the `/` menu, `select.mjs` arrow-key choices, `spinner.mjs` animated working line, `phrases.mjs` its 100 status lines |
 | `settings.mjs` | Trusted folders and the last permission mode, in `~/.dsh/plexar-harness.json` |
 | `plexar-harness.cmd`, `plexar-harness` | Launchers for Windows and POSIX shells |
@@ -49,7 +49,7 @@ Environment: `PLEXAR_HARNESS_SETTINGS` overrides the settings file path. `PLEXAR
 
 ## Launch
 
-On a terminal the client clears the screen, shows an animated `Waking the harness…` line, then draws the header. The first launch in a folder asks "Do you trust the files in this folder?" as an arrow-key choice. Yes is saved for that folder and every folder inside it; No exits without starting the harness. `-p` and piped input skip the question.
+On a terminal the client clears the screen, shows an animated `Waking the harness…` line, then draws the header. The first launch in a folder shows the attention mark and asks "Do you trust the files in this folder?" as an arrow-key choice. Yes is saved for that folder and every folder inside it; No exits without starting the harness. `-p` and piped input skip the question.
 
 ## Terminal UI
 
@@ -60,7 +60,8 @@ When stdin and stdout are both a terminal, the client runs in raw mode. When eit
 - **`/` menu:** typing `/` lists client commands, harness commands (`/compact`, `/goal`, `/permission`, `/feedback`) and the Plexar skills, filtered as you type. ↑/↓ select, Tab completes, Enter runs the selection.
 - **Choices** (folder trust, tool approvals) are arrow-key menus: ↑/↓ move, Enter confirms, a digit picks directly, Esc cancels (an approval then rejects).
 - **Working line:** while a turn runs, a spinner with an orange shimmer cycles through 100 fantasy status lines ("Fighting the dragon…", "Opening the treasure chest…") every few seconds, with elapsed time. It steps aside whenever the model streams text.
-- **Palette:** Plexar orange gradient for the mark, accents and the active mode; gunmetal for frames. `NO_COLOR` turns colors off.
+- **Palette:** Plexar orange gradient for the title, accents and the active mode; gunmetal for frames. `NO_COLOR` turns colors off.
+- **`!` means permission.** The attention mark and the `!` prompt marker appear only when the user is asked to grant something: folder trust and tool approvals. Other choices use `?`.
 - **Not yet:** typing ahead while a turn runs, and multi-line input (a pasted newline submits).
 
 ## Permission modes

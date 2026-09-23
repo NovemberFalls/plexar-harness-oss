@@ -1,4 +1,7 @@
-/** Launch header: the Plexar mark (an exclamation mark in a hexagon, orange gradient) beside the session facts. */
+/**
+ * Launch header (three text lines) and the Plexar attention mark, an exclamation mark in a hexagon.
+ * The mark appears only where a permission is being asked: the folder-trust screen.
+ */
 import { PALETTE, bold, dim, fg, gradient } from './tui/term.mjs';
 
 // Half-block art, one row per line; each row is colored from deep to light orange, rows get lighter downward.
@@ -19,8 +22,15 @@ export function header({ version, model, effort, mode, cwd }) {
     `${bold(gradient('Plexar Harness'))} ${dim(`v${version}`)}`,
     `${fg(PALETTE.text, model)} ${dim('·')} effort ${effort} ${dim('·')} ${mode}`,
     dim(cwd),
-    '',
   ];
-  const rows = MARK.map((art, i) => ` ${gradient(art, ...ROW_COLORS[i])}  ${lines[i]}`);
-  return `\n${rows.join('\n')}\n\n`;
+  return `\n${lines.map((line) => ` ${line}`).join('\n')}\n\n`;
+}
+
+/**
+ * The attention mark beside up to four lines of text.
+ * @param {string[]} lines - text for the rows beside the mark
+ * @returns {string} the block, newline-terminated
+ */
+export function attention(lines) {
+  return `${MARK.map((art, i) => ` ${gradient(art, ...ROW_COLORS[i])}  ${lines[i] ?? ''}`).join('\n')}\n`;
 }

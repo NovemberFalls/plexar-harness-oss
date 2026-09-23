@@ -11,7 +11,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { HarnessRuntime, harnessRoot } from './acp.mjs';
-import { header } from './logo.mjs';
+import { attention, header } from './logo.mjs';
 import { Renderer, style } from './render.mjs';
 import { MODES, isTrusted, load, save } from './settings.mjs';
 import { Composer } from './tui/composer.mjs';
@@ -290,10 +290,14 @@ class App {
   /** Folder-trust gate, asked once per folder (or parent) and remembered in the settings file. */
   async askTrust() {
     process.stdout.write(
-      `${CLEAR}\n ${style.bold('Do you trust the files in this folder?')}\n\n   ${this.workspace}\n\n` +
-        ` ${style.dim('Plexar Harness can read, edit and run files here. Only trust folders whose contents you know.')}\n\n`,
+      `${CLEAR}\n${attention([
+        style.bold('Do you trust the files in this folder?'),
+        this.workspace,
+        style.dim('Plexar Harness can read, edit and run files here.'),
+        style.dim('Only trust folders whose contents you know.'),
+      ])}\n`,
     );
-    const choice = await select({ title: 'Trust this folder?', options: ['Yes, trust this folder', 'No, exit'] });
+    const choice = await select({ title: 'Trust this folder?', icon: '!', options: ['Yes, trust this folder', 'No, exit'] });
     if (choice !== 0) return false;
     this.settings.trusted.push(this.workspace);
     save(this.settings);
