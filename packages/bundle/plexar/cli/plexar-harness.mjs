@@ -4,10 +4,13 @@
  * Runs the `plexar-acp` profile in the current folder and speaks ACP to it, so sessions are the same
  * ones Studio and the Web UI list. Reference: docs/plexar/08-cli.md.
  */
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { HarnessRuntime } from './acp.mjs';
+import { HarnessRuntime, harnessRoot } from './acp.mjs';
 import { header } from './logo.mjs';
 import { Renderer, style } from './render.mjs';
 import { MODES, isTrusted, load, save } from './settings.mjs';
@@ -428,6 +431,19 @@ async function readStdin() {
   for await (const chunk of process.stdin) text += chunk;
   return text.trim();
 }
+
+/** `plexar-harness export ...`: run `export.ts` under the harness's tsx loader and pass its output and exit code through. */
+function runExport(argv) {
+  const root = harnessRoot();
+  const loader = pathToFileURL(join(root, 'node_modules/tsx/dist/esm/index.mjs')).href;
+  const child = spawnSync(process.execPath, ['--import', loader, fileURLToPath(new URL('./export.ts', import.meta.url)), ...argv], {
+    stdio: 'inherit',
+    env: { ...process.env, TSX_TSCONFIG_PATH: join(root, 'tsconfig.json') },
+  });
+  process.exit(child.status ?? 1);
+}
+
+if (process.argv[2] === 'export') runExport(process.argv.slice(3));
 
 try {
   const args = parseCli();
