@@ -46,6 +46,8 @@ mount. Measured faster than Claude Code and Codex on the same tasks: local rig, 
 | `packages/bundle/plexar/profiles/*.patch.yml` | Per-profile layers (`plexar-acp`, `plexar-web`) |
 | `packages/bundle/plexar/studio/plexar_harness_client.py` | The client Studio vendors (`HarnessRuntime`); also the live smoke test |
 | `packages/bundle/plexar/cli/` | `plexar-harness` terminal client (ACP over `plexar-acp`), launchers, knight banner; reference `docs/plexar/08-cli.md` |
+| `packages/bundle/plexar/cli/acp-launch.mjs` | `plexar-harness acp`: Studio's launcher; pre-ACP checks exit 10-14, creates plexar-acp on first run |
+| `packages/bundle/plexar/studio/fake_rig.py`, `ci_smoke.py` | Rigless CI: fake OpenAI-compatible rig and the Studio client smoke |
 | `packages/bundle/plexar/studio/check_api_drift.py` | Drift gate; fingerprint `6531d90f466fa00c` |
 | `packages/bundle/plexar/skills/` | Seven `orch-*` skills as `<name>/SKILL.md` (mega, adversarial and clean cut 2026-09-23 per `plexar-coord/SKILLS-VALUE-REVIEW.md`) |
 | `packages/client/ui-brand-plexar/` | Sidebar brand plugin for the Web UI |

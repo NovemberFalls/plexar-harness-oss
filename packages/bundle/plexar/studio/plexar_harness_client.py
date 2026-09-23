@@ -1,4 +1,4 @@
-"""Plexar Harness session client (contract v2) — what Studio vendors.
+"""Plexar Harness session client (contract v3) — what Studio vendors.
 
 Stdlib only. Speaks ACP (agentclientprotocol.com) over the child's stdio to the
 `plexar-acp` profile, so Studio can house sessions the way it does for Claude Code
@@ -12,13 +12,15 @@ import itertools
 import json
 import os
 import queue
+import re
+import shutil
 import subprocess
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-CONTRACT_VERSION = "2"
+CONTRACT_VERSION = "3"
 PROTOCOL_VERSION = 1
 REQUESTS = (
     "initialize", "session/new", "session/list", "session/resume", "session/prompt",
@@ -36,7 +38,17 @@ PermissionHandler = Callable[[dict], str]
 
 
 class HarnessError(RuntimeError):
-    """A JSON-RPC error reply, a timeout, or the runtime exiting underneath a call."""
+    """A JSON-RPC error reply, a timeout, or the runtime exiting underneath a call.
+
+    When the runtime exited, `exit_code` is its exit status and `reason` is the launcher's failure code
+    (`node_too_old`, `key_missing`, `profile_install_failed`, `key_rejected`, `rig_unreachable`) parsed from
+    its `plexar-harness: error <code>: ...` stderr line, or None when the exit had no such line.
+    """
+
+    def __init__(self, message: str, exit_code: int | None = None, reason: str | None = None) -> None:
+        super().__init__(message)
+        self.exit_code = exit_code
+        self.reason = reason
 
 
 @dataclass
@@ -71,6 +83,14 @@ class HarnessRuntime:
 
     # -- process lifecycle: start / stop -------------------------------------------
     def command(self) -> list[str]:
+        """Launcher first: `plexar-harness acp` found on PATH (run as `node <dir>/plexar-harness.mjs acp`, so no
+        .cmd shim sits between Studio and the process). Without it, fall back to the source launch under
+        `harness_root` (development only). The launcher's pre-ACP failures exit 10-14; see contract "Launch"."""
+        found = shutil.which("plexar-harness")
+        if found and self.profile == "plexar-acp":
+            script = Path(found).resolve().parent / "plexar-harness.mjs"
+            if script.exists():
+                return [self.node, str(script), "acp"]
         loader = (self.harness_root / "node_modules/tsx/dist/esm/index.mjs").resolve().as_uri()
         return [self.node, "--import", loader, str(self.harness_root / "apps/cli/src/bin.ts"), "--profile", self.profile]
 
@@ -205,7 +225,10 @@ class HarnessRuntime:
         except queue.Empty:
             raise HarnessError(f"{method}: no reply in {timeout}s; stderr: {self.stderr_tail[-5:]}") from None
         if reply is None:
-            raise HarnessError(f"{method}: runtime exited; stderr: {self.stderr_tail[-5:]}")
+            code = self._proc.wait(timeout=5) if self._proc else None
+            reason = next((m.group(1) for line in reversed(self.stderr_tail)
+                           if (m := re.match(r"plexar-harness: error (\w+):", line))), None)
+            raise HarnessError(f"{method}: runtime exited ({code}); stderr: {self.stderr_tail[-5:]}", code, reason)
         if "error" in reply:
             raise HarnessError(f"{method}: {reply['error']}")
         return reply.get("result")
