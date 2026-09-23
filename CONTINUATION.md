@@ -48,7 +48,7 @@ mount. Measured faster than Claude Code and Codex on the same tasks: local rig, 
 | `packages/bundle/plexar/skills/` | Ten `orch-*` skills as `<name>/SKILL.md`, plus room for new ones |
 | `packages/client/ui-brand-plexar/` | Sidebar brand plugin for the Web UI |
 | `docs/plexar/00-README.md` | Doc index and reading order |
-| `docs/plexar/01`–`05` | Digest of upstream: surfaces, kernel, tools, config, persistence |
+| `docs/plexar/01-surfaces.md` … `docs/plexar/05-persistence-ops-and-quality.md` | Digest of upstream: surfaces, kernel, tools, config, persistence |
 | `docs/plexar/06-plexar-integration-and-gaps.md` | Capability matrix and gap list |
 | `docs/plexar/07-studio-api-contract.md` | **The Studio contract (v2).** Binding |
 | `C:\Code\Personal\plexar-framework\HANDOFF-plexar-harness.md` | Framework-team handoff (predates v2; this file supersedes it) |
