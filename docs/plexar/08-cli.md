@@ -87,7 +87,8 @@ The prompt shows the current mode (`auto-edit ›`). Shift+Tab cycles modes, and
 | `/thinking [on\|off]` | Show or collapse thinking. With no argument it toggles. |
 | `/clear` | Clear the screen and redraw the header. |
 | `/exit`, `/quit`, `exit`, `quit` | Quit. A bare `exit` or `quit` line never reaches the model. Ctrl-D also quits. |
-| any other `/name ...` | Sent to the harness. Registered harness commands (`/compact`, `/goal`, `/permission`, `/feedback`) run there and print their result; anything else reaches the model as text. |
+| `/rename [title]` | Set this session's title (harness command from `@plexar/dsh-plexar/rename`, so Studio and the Web sidebar show it too; a user title is never overwritten by automatic naming). With no title, shows the current one. |
+| any other `/name ...` | Sent to the harness. Registered harness commands (`/compact`, `/goal`, `/permission`, `/feedback`, `/rename`) run there and print their result; anything else reaches the model as text. |
 
 Keys: Ctrl-C during a turn sends `session/cancel`, and the turn ends with `cancelled`. At the prompt, Ctrl-C clears the line, and a second press within two seconds quits. Lines typed while a turn runs are queued and run in order.
 
@@ -97,8 +98,8 @@ On exit the client prints `resume with: plexar-harness --resume <id>`. Sessions 
 
 | ACP update | Terminal output |
 |---|---|
-| `agent_thought_chunk` | Dim italic text after `✻`, or one `✻ thinking…` line when collapsed |
-| `agent_message_chunk` | Answer text, rendered line by line: headings bold, inline `code` and code fences colored, `**bold**` |
+| `agent_thought_chunk` | Dim italic text after `✻`, word-wrapped under a two-column gutter; one `✻ thinking…` line when collapsed |
+| `agent_message_chunk` | Answer text after an orange `●`, word-wrapped to the window under a two-column gutter, rendered line by line: headings bold, inline `code` and code fences colored, `**bold**` |
 | `tool_call` | `● <tool>(<main argument>)`, taken from `file_path`, `path`, `command`, `pattern`, `query`, `url`, `name` or `skill` |
 | `tool_call_update` (completed or failed) | Up to four non-blank output lines under `⎿`, then `… +N lines`. A failed call is drawn in red. |
 | `usage_update` | Kept for the turn footer |

@@ -45,6 +45,7 @@ const LOCAL_COMMANDS = [
 
 /** Commands registered in the harness itself (run over ACP), for the `/` menu. */
 const HARNESS_COMMANDS = [
+  { name: 'rename', description: 'rename this session: /rename <title>' },
   { name: 'compact', description: 'condense older history into a summary' },
   { name: 'goal', description: 'set or show the session goal' },
   { name: 'permission', description: 'harness permission preset (same as /mode)' },
@@ -236,7 +237,7 @@ class App {
   statusLine() {
     if (Date.now() - this.lastInterrupt < 2000) return tdim('press ctrl-c again to exit');
     const color = MODE_COLOR[this.pendingMode.id];
-    return `${color('››')} ${color(this.pendingMode.label)} on ${tdim('(shift+tab to cycle) · / for commands · ctrl-c to cancel a turn')}`;
+    return `${color('››')} ${color(this.pendingMode.label)} on ${tdim('· shift+tab to cycle · / for commands')}`;
   }
 
   cycleModeTui() {

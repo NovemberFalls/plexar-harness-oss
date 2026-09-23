@@ -79,5 +79,14 @@ dispatchKey('', { name: 'return' });
 await trust;
 check('non-permission select uses ?', emulate(out, 60).join('\n').includes(' ? Trust this folder?'));
 
+const { Renderer } = await import(`${cli}render.mjs`);
+let rendered = '';
+const renderer = new Renderer({ out: { write: (s) => { rendered += s; } }, columns: () => 50 });
+renderer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'I cannot rename the current session because there is no rename operation among the tools available here.\n\nSecond paragraph.' } });
+renderer.endTurn('end_turn', 1000);
+const plain = rendered.replace(/\x1b\[[0-9;]*m/g, '').split('\n');
+check('answer rows fit 50 columns', plain.every((l) => l.length <= 50), plain.join('\n'));
+check('answer starts under a bullet and continues indented', plain[0].startsWith('● ') && plain[1].startsWith('  ') && !plain[1].startsWith('   '), plain.join('\n'));
+
 console.log(fails.length ? `GATE FAIL ${fails.length}` : 'GATE PASS');
 process.exit(fails.length ? 1 : 0);

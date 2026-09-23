@@ -70,7 +70,7 @@ export class Composer {
     if (found.length > 0) {
       this.menuIndex = Math.min(this.menuIndex, found.length - 1);
       const first = Math.max(0, Math.min(this.menuIndex - MENU_ROWS + 1, found.length - MENU_ROWS));
-      const nameWidth = Math.min(Math.max(...found.map((c) => c.name.length)) + 3, 26);
+      const nameWidth = Math.min(Math.max(...found.map((c) => c.name.length)) + 3, 22);
       for (const [i, c] of found.slice(first, first + MENU_ROWS).entries()) {
         const selected = first + i === this.menuIndex;
         const name = `/${c.name}`.padEnd(nameWidth);

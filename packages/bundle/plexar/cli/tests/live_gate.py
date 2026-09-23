@@ -30,6 +30,7 @@ check("one-shot answer", c == 0 and "PLEXAR_OK" in o and "ctx (" in o, o + e)
 script = "\n".join([
     "/effort off",
     "Remember the word falcon. Reply with just OK.",
+    "/rename Gate Title",
     "/mode ask",
     "Create a file named gate.txt containing the word knight. Use the write tool.",
     "1",
@@ -38,6 +39,7 @@ script = "\n".join([
 ]) + "\n"
 c, o, e = run([], stdin=script, cwd=ws)
 check("header", "Plexar Harness v" in o and "auto-edit" in o, o)
+check("rename sets the title", 'Renamed to "Gate Title"' in o, o)
 check("mode switch in place", "permissions → ask mode" in o, o)
 check("permission prompt shown", "Allow " in o, o)
 check("tool line", "\u25cf " in o and "\u23bf" in o, o)

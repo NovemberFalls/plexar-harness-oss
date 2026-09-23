@@ -16,6 +16,33 @@ export const style = {
 };
 
 const TOOL_OUTPUT_LINES = 4;
+const GUTTER = 2;
+
+/**
+ * Word-wrap one plain line to `width` columns; words longer than a row are split.
+ * @param {string} line - text without escapes
+ * @param {number} width - columns available after the gutter
+ * @returns {string[]} one or more rows
+ */
+export function wrap(line, width) {
+  if (line.length <= width) return [line];
+  const rows = [];
+  let row = '';
+  for (const word of line.split(/(\s+)/)) {
+    if (row.length + word.length <= width) {
+      row += word;
+      continue;
+    }
+    if (row.trim()) rows.push(row.trimEnd());
+    row = word.trimStart();
+    while (row.length > width) {
+      rows.push(row.slice(0, width));
+      row = row.slice(width);
+    }
+  }
+  if (row.trim() || rows.length === 0) rows.push(row.trimEnd());
+  return rows;
+}
 const ARG_KEYS = ['file_path', 'path', 'command', 'pattern', 'query', 'url', 'name', 'skill'];
 
 /** Inline markdown: `code`, **bold**. */
@@ -53,8 +80,9 @@ export class Renderer {
   /**
    * @param {{out?: NodeJS.WritableStream, showThinking?: boolean}} [options]
    */
-  constructor({ out = process.stdout, showThinking = true } = {}) {
+  constructor({ out = process.stdout, showThinking = true, columns = () => process.stdout.columns || 100 } = {}) {
     this.out = out;
+    this.columns = columns;
     this.showThinking = showThinking;
     this.used = 0;
     this.size = 0;
@@ -91,23 +119,39 @@ export class Renderer {
 
   #flushLine() {
     if (!this.pendingLine) return;
-    this.#emitAnswerLine(this.pendingLine, false);
+    if (this.block === 'thought') this.#emitThoughtLine(this.pendingLine);
+    else this.#emitAnswerLine(this.pendingLine);
     this.pendingLine = '';
   }
 
-  #emitAnswerLine(line, newline) {
-    let text;
-    if (/^\s*```/.test(line)) {
+  /** Rows of one logical line under a gutter: `mark` on the block's first row, spaces after. */
+  #gutterRows(line, mark) {
+    return wrap(line, Math.max(this.columns() - GUTTER - 1, 20)).map((row) => {
+      const prefix = this.firstRow ? mark : ' '.repeat(GUTTER);
+      this.firstRow = false;
+      return { prefix, row };
+    });
+  }
+
+  #emitAnswerLine(line) {
+    let paint;
+    let text = line;
+    if (/^\s*```/.test(text)) {
       this.inFence = !this.inFence;
-      text = style.dim(line);
+      paint = style.dim;
     } else if (this.inFence) {
-      text = style.code(line);
-    } else if (/^#{1,6}\s/.test(line)) {
-      text = style.bold(line.replace(/^#{1,6}\s/, ''));
+      paint = style.code;
+    } else if (/^#{1,6}\s/.test(text)) {
+      text = text.replace(/^#{1,6}\s/, '');
+      paint = style.bold;
     } else {
-      text = inline(line);
+      paint = inline;
     }
-    this.#write(newline ? `${text}\n` : text);
+    for (const { prefix, row } of this.#gutterRows(text, `${style.accent('●')} `)) this.#write(`${prefix}${paint(row)}\n`);
+  }
+
+  #emitThoughtLine(line) {
+    for (const { prefix, row } of this.#gutterRows(line, style.dim('✻ '))) this.#write(`${prefix}${style.dim(style.italic(row))}\n`);
   }
 
   /** Render one `session/update` payload. */
@@ -117,11 +161,15 @@ export class Renderer {
         const text = update.content?.type === 'text' ? update.content.text : '';
         if (this.block !== 'thought') {
           this.#enter('thought');
-          this.#write(style.dim(this.showThinking ? '✻ ' : '✻ thinking…'));
+          this.pendingLine = '';
           this.fresh = true;
+          this.firstRow = true;
+          if (!this.showThinking) this.#write(style.dim('✻ thinking…\n'));
         }
-        const shown = this.#trimStart(text).replace(/\n{3,}/g, '\n\n');
-        if (this.showThinking && shown) this.#write(style.dim(style.italic(shown)));
+        if (!this.showThinking) break;
+        const lines = (this.pendingLine + this.#trimStart(text)).replace(/\n{3,}/g, '\n\n').split('\n');
+        this.pendingLine = lines.pop();
+        for (const line of lines) this.#emitThoughtLine(line);
         break;
       }
       case 'agent_message_chunk': {
@@ -130,10 +178,11 @@ export class Renderer {
           this.#enter('answer');
           this.pendingLine = '';
           this.fresh = true;
+          this.firstRow = true;
         }
         const lines = (this.pendingLine + this.#trimStart(text)).split('\n');
         this.pendingLine = lines.pop();
-        for (const line of lines) this.#emitAnswerLine(line, true);
+        for (const line of lines) this.#emitAnswerLine(line);
         break;
       }
       case 'tool_call': {
@@ -166,12 +215,11 @@ export class Renderer {
   /** Finish the turn: flush the answer and print the usage line. */
   endTurn(stopReason, elapsedMs) {
     this.#flushLine();
-    if (this.block !== null) this.#write('\n');
     const parts = [];
     if (this.size) parts.push(`${compact(this.used)}/${compact(this.size)} ctx (${Math.round((this.used / this.size) * 100)}%)`);
     parts.push(`${(elapsedMs / 1000).toFixed(1)}s`);
     if (stopReason && stopReason !== 'end_turn') parts.push(stopReason === 'cancelled' ? style.yellow('cancelled') : style.yellow(stopReason));
-    this.#write(style.dim(`  ${parts.join(' · ')}`) + '\n\n');
+    this.#write(style.dim(`  ${parts.join(' · ')}`) + '\n');
     this.reset();
   }
 }
