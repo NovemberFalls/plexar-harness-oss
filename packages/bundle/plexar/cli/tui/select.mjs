@@ -3,25 +3,27 @@
  * Esc cancels. The prompt collapses to one summary line when it resolves.
  */
 import { pushKeys } from './keys.mjs';
-import { PALETTE, bold, cursor, dim, fg } from './term.mjs';
+import { PALETTE, bold, columns, cursor, dim, fg, truncate } from './term.mjs';
 
 /**
- * @param {{title: string, options: string[], initial?: number, out?: NodeJS.WritableStream}} spec
+ * @param {{title: string, options: string[], icon?: string, initial?: number, out?: NodeJS.WritableStream}} spec
+ *   `icon` marks the prompt: `!` for permission requests, `?` (default) for everything else.
  * @returns {Promise<number>} chosen index, or -1 when cancelled
  */
-export function select({ title, options, initial = 0, out = process.stdout }) {
+export function select({ title, options, icon = '?', initial = 0, out = process.stdout }) {
   let index = initial;
   let drawn = 0;
 
   const draw = () => {
     const lines = [
-      ` ${fg(PALETTE.orange, '!')} ${bold(title)}`,
+      ` ${fg(PALETTE.orange, icon)} ${bold(title)}`,
       ...options.map((option, i) =>
         i === index ? `  ${fg(PALETTE.orange, '›')} ${fg(PALETTE.orange, `${i + 1}. ${option}`)}` : `    ${dim(`${i + 1}.`)} ${option}`,
       ),
       dim('  ↑/↓ to choose · enter to confirm · esc to cancel'),
     ];
-    out.write(`${cursor.up(drawn)}\r${cursor.clearDown}${lines.join('\n')}`);
+    // One screen row per line, or the next redraw's upward move lands short (see composer).
+    out.write(`${cursor.up(drawn)}\r${cursor.clearDown}${lines.map((l) => truncate(l, columns() - 1)).join('\n')}`);
     drawn = lines.length - 1;
   };
 
@@ -30,7 +32,7 @@ export function select({ title, options, initial = 0, out = process.stdout }) {
     const finish = (choice) => {
       release();
       const summary = choice < 0 ? dim('cancelled') : fg(PALETTE.orange, options[choice]);
-      out.write(`${cursor.up(drawn)}\r${cursor.clearDown} ${fg(PALETTE.orange, '!')} ${title} ${dim('›')} ${summary}\n${cursor.show}`);
+      out.write(`${cursor.up(drawn)}\r${cursor.clearDown} ${fg(PALETTE.orange, icon)} ${title} ${dim('›')} ${summary}\n${cursor.show}`);
       resolve(choice);
     };
     const release = pushKeys((text, key) => {

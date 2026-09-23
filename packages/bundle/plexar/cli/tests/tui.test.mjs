@@ -1,0 +1,83 @@
+// Keyless terminal-UI regression: a VT emulator replays the composer and select output at 60 columns.
+// Usage: node packages/bundle/plexar/cli/tests/tui.test.mjs   (exit 0 = pass)
+// Regression for the owner FAIL of 2026-09-23: in a narrow window the composer's status line
+// wrapped, every redraw landed one row short, and old top borders stacked up.
+// A tiny VT emulator applies the composer's output to a grid and counts frames left on screen.
+process.stdout.columns = 60;
+const cli = new URL('../', import.meta.url).href;
+const { Composer } = await import(`${cli}tui/composer.mjs`);
+const { select } = await import(`${cli}tui/select.mjs`);
+const { dispatchKey } = await import(`${cli}tui/keys.mjs`);
+
+function emulate(stream, cols) {
+  const grid = [[]];
+  let row = 0;
+  let col = 0;
+  const put = (ch) => {
+    if (col >= cols) { row += 1; col = 0; }
+    while (grid.length <= row) grid.push([]);
+    grid[row][col] = ch;
+    col += 1;
+  };
+  const re = /\x1b\[([0-9;?]*)([A-Za-z])|([\s\S])/g;
+  let m;
+  while ((m = re.exec(stream))) {
+    if (m[3] !== undefined) {
+      if (m[3] === '\n') { row += 1; col = 0; while (grid.length <= row) grid.push([]); }
+      else if (m[3] === '\r') col = 0;
+      else put(m[3]);
+      continue;
+    }
+    const n = Number(m[1] || 1);
+    if (m[2] === 'A') row = Math.max(0, row - n);
+    else if (m[2] === 'B') row += n;
+    else if (m[2] === 'G') col = n - 1;
+    else if (m[2] === 'K') grid[row] = [];
+    else if (m[2] === 'J') { grid[row] = grid[row].slice(0, col); grid.length = row + 1; }
+  }
+  return grid.map((r) => Array.from(r, (c) => c ?? ' ').join(''));
+}
+
+const fails = [];
+const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}`); if (!ok) fails.push(`${name} ${detail}`); };
+
+let out = '';
+const sink = { write: (s) => { out += s; return true; } };
+const longStatus = '›› auto-edit on (shift+tab to cycle) · / for commands · ctrl-c to cancel a turn';
+const composer = new Composer({
+  commands: () => [{ name: 'mode', description: 'show or set permissions' }, { name: 'model', description: 'show or set the model' }],
+  status: () => longStatus,
+  onShiftTab() {}, onInterrupt() {}, onEof() {},
+  out: sink,
+});
+const done = composer.read();
+for (const ch of 'exi') dispatchKey(ch, { name: ch });
+for (const ch of '/mo') dispatchKey(ch, { name: ch });
+dispatchKey('', { name: 'down' });
+for (let i = 0; i < 3; i += 1) dispatchKey('', { name: 'backspace' });
+for (const ch of 't') dispatchKey(ch, { name: ch });
+const screen = emulate(out, 60);
+const tops = screen.filter((l) => l.includes('╭')).length;
+check('one frame on screen after 12 redraws at 60 columns', tops === 1, `found ${tops}:\n${screen.join('\n')}`);
+check('no row wider than the window', out.split(/\r|\n/).every((l) => l.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').length <= 60));
+dispatchKey('', { name: 'return' });
+const line = await done;
+check('submitted text', line === 'exit', JSON.stringify(line));
+
+out = '';
+const choice = select({ title: 'Allow a very long tool name that would certainly wrap past sixty columns?', icon: '!', options: ['Allow once', 'Reject'], out: sink });
+dispatchKey('', { name: 'down' });
+dispatchKey('', { name: 'up' });
+dispatchKey('', { name: 'return' });
+check('select resolves', (await choice) === 0);
+const sel = emulate(out, 60).join('\n');
+check('select leaves one summary line', (sel.match(/Allow a very long/g) ?? []).length === 1, sel);
+check('permission select uses !', sel.includes(' ! Allow'));
+out = '';
+const trust = select({ title: 'Trust this folder?', options: ['Yes', 'No'], out: sink });
+dispatchKey('', { name: 'return' });
+await trust;
+check('non-permission select uses ?', emulate(out, 60).join('\n').includes(' ? Trust this folder?'));
+
+console.log(fails.length ? `GATE FAIL ${fails.length}` : 'GATE PASS');
+process.exit(fails.length ? 1 : 0);

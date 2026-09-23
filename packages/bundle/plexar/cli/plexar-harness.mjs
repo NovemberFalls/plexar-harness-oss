@@ -531,7 +531,7 @@ class App {
     if (this.tty) {
       this.spinner.stop();
       if (!this.screen.atLineStart) process.stdout.write('\n');
-      void select({ title: `Allow ${title}?`, options: options.map((o) => o.name) }).then((i) => {
+      void select({ title: `Allow ${title}?`, icon: '!', options: options.map((o) => o.name) }).then((i) => {
         reply(i < 0 ? (options.find((o) => o.kind === 'reject_once')?.optionId ?? null) : options[i].optionId);
         this.screen.atLineStart = true;
         if (this.busy) this.spinner.start();

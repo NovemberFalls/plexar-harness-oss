@@ -80,7 +80,9 @@ export class Composer {
         lines.push(truncate(row, width));
       }
     }
-    return { lines, inputRow: 1, caretCol: 4 + caret };
+    // Every row must fit on one screen row: redraw moves the cursor by row count, and a row the
+    // terminal wraps shifts every later move by one, leaving the old frame behind.
+    return { lines: lines.map((line) => truncate(line, columns() - 1)), inputRow: 1, caretCol: 4 + caret };
   }
 
   draw() {
