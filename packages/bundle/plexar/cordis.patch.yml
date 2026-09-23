@@ -86,3 +86,8 @@
   config:
     customSkillDirs:
       - !!js (process.env.PLEXAR_HARNESS_ROOT ?? 'C:/Code/Personal/plexar-harness') + '/packages/bundle/plexar/skills'
+
+# ---- /rename <title>: session titles over any command adapter (CLI, Studio via ACP) ----
+- insert:
+    - id: plexar-command-rename
+      name: '@plexar/dsh-plexar/rename'
