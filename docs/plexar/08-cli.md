@@ -9,7 +9,8 @@ Source: `packages/bundle/plexar/cli/`. Plain Node ESM with no dependencies and n
 | `plexar-harness.mjs` | Entry point: argument parsing, the input loop, slash commands, permission prompts |
 | `acp.mjs` | `HarnessRuntime`: spawns the profile and speaks JSON-RPC 2.0, one frame per line, on the child's stdio |
 | `render.mjs` | Draws each `session/update` kind; `style` ANSI helpers |
-| `knight.mjs` | The launch banner |
+| `logo.mjs` | The launch header: the Plexar mark (an exclamation mark in a hexagon) beside version, model, effort, mode and folder |
+| `settings.mjs` | Trusted folders and the last permission mode, in `~/.dsh/plexar-harness.json` |
 | `plexar-harness.cmd`, `plexar-harness` | Launchers for Windows and POSIX shells |
 
 ## Install
@@ -35,27 +36,44 @@ plexar-harness --resume <id>  resume a session by id
 | `-c`, `--continue` | Resume the newest persisted session for this folder. With none, it starts a new one and says so on stderr. |
 | `-r`, `--resume <id>` | Resume the given session. |
 | `-e`, `--effort <off\|high\|default>` | Set `reasoning_effort` before the first turn. `default` selects the provider default. |
-| `--read-only` | Start the harness with `DSH_PERMISSION_MODE=read-only`, so every write asks first. |
+| `-m`, `--mode <ask\|auto-edit\|full-access>` | Permission mode for the session (see "Permission modes"). Default: the last mode chosen interactively, else `auto-edit`; `-p` defaults to `auto-edit`. |
+| `--read-only` | Same as `--mode ask`. |
 | `--no-thinking` | Collapse thinking to one `✻ thinking…` line per block. |
 | `--cwd <dir>` | Workspace folder. Default: the current folder. |
 | `-v`, `--version` | Print the bundle version. |
 | `-h`, `--help` | Print usage. |
 
-Environment: `PLEXAR_HARNESS_ROOT` selects the harness checkout that runs the profile. By default it is the checkout containing the client. `NO_COLOR` disables ANSI styling, which is also off when stdout is not a terminal. The rig variables (`PLEXAR_HARNESS_KEY`, `PLEXAR_RIG_URL`, `PLEXAR_MODEL`) pass through to the harness.
+Environment: `PLEXAR_HARNESS_SETTINGS` overrides the settings file path. `PLEXAR_HARNESS_ROOT` selects the harness checkout that runs the profile. By default it is the checkout containing the client. `NO_COLOR` disables ANSI styling, which is also off when stdout is not a terminal. The rig variables (`PLEXAR_HARNESS_KEY`, `PLEXAR_RIG_URL`, `PLEXAR_MODEL`) pass through to the harness.
+
+## Launch
+
+On a terminal the client clears the screen and draws the header. The first launch in a folder asks "Do you trust the files in this folder?" (1 yes, 2 no). A yes is saved for that folder and every folder inside it; a no exits without starting the harness. `-p` and piped input skip the question.
+
+## Permission modes
+
+| Mode | Harness preset | Behavior |
+|---|---|---|
+| `ask` | `read-only` | Every edit or command that writes asks first |
+| `auto-edit` | `workspace-write` | Edits inside the folder freely; asks for anything outside it |
+| `full-access` | `danger-full-access` | Never asks; no sandbox |
+
+The prompt shows the current mode (`auto-edit ›`). Shift+Tab cycles modes, and the change applies to the open session before its next turn. `/mode <id>` switches immediately. A switch runs the harness `/permission <preset>` command on the current session, so it takes effect without a restart and is recorded in the session log. `/new` and `/resume` apply the selected mode to the session they open. The choice is saved as the default for later launches.
 
 ## Commands
 
 | Command | Effect |
 |---|---|
 | `/help` | List commands. |
+| `/mode [id]` | List modes, or switch the current session to one. |
 | `/new` | Start a fresh session in this folder. |
 | `/sessions` | List up to 15 resumable sessions, newest first. The open session is not listed, because `session/list` returns inactive sessions only. |
 | `/resume <n\|id>` | Resume by list number or session id. |
 | `/model [value]` | Show the model and its choices, or set one by value or display name. |
 | `/effort [off\|high\|default]` | Show or set reasoning effort. |
 | `/thinking [on\|off]` | Show or collapse thinking. With no argument it toggles. |
-| `/clear` | Clear the screen. |
+| `/clear` | Clear the screen and redraw the header. |
 | `/exit`, `/quit` | Quit. Ctrl-D also quits. |
+| any other `/name ...` | Sent to the harness. Registered harness commands (`/compact`, `/goal`, `/permission`, `/feedback`) run there and print their result; anything else reaches the model as text. |
 
 Keys: Ctrl-C during a turn sends `session/cancel`, and the turn ends with `cancelled`. At the prompt, Ctrl-C clears the line, and a second press within two seconds quits. Lines typed while a turn runs are queued and run in order.
 
@@ -86,5 +104,5 @@ Permission requests (`session/request_permission`) list the harness's options by
 ## Limits
 
 - No session titles: ACP does not carry them (`07-studio-api-contract.md`, "Cannot / does not"). `/sessions` shows ids.
-- No `/compact` or `/goal`: the harness exposes those in the Web UI only. Skills are reached by asking the model.
+- Skills have no typed commands yet (`/orch-code-anth` reaches the model as text, which loads the skill); work item 3.
 - Answer markdown is drawn line by line as it streams. Tables and lists print as their source text.

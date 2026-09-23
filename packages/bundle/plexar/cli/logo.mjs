@@ -1,36 +1,25 @@
-/** Launch banner: the Plexar knight beside the session facts. */
-import { style } from './render.mjs';
+/** Launch header: the Plexar hex mark beside the session facts. */
+import { paint, style } from './render.mjs';
 
-const KNIGHT = [
-  '       ~~       |  ',
-  '     .-==-.     |  ',
-  '    /  __  \\    |  ',
-  '    | |==| |  --+--',
-  '    |  --  |    |  ',
-  '     \\____/    /   ',
-  '  .--/|  |\\---/    ',
-  ' |[+]||  ||        ',
-  ' | P ||__||        ',
-  '  \\_/ /  \\         ',
-  '     /_/\\_\\        ',
+// An exclamation mark in a hexagon ("attention"), drawn in half blocks; one 256-color code per row.
+const MARK = [
+  [' ▄▀█▀▄ ', 44],
+  ['█  █  █', 38],
+  ['█  ▄  █', 69],
+  [' ▀▄▄▄▀ ', 99],
 ];
 
 /**
- * @param {{version: string, model: string, cwd: string, session: string, resumed: boolean}} facts
- * @returns {string} the banner, newline-terminated
+ * @param {{version: string, model: string, effort: string, mode: string, cwd: string}} facts
+ * @returns {string} the header, newline-terminated
  */
-export function banner({ version, model, cwd, session, resumed }) {
-  const facts = [
-    '',
+export function header({ version, model, effort, mode, cwd }) {
+  const lines = [
     `${style.bold('Plexar Harness')} ${style.dim(`v${version}`)}`,
-    style.dim('coding agent on the Plexar rig'),
+    `${model} ${style.dim('·')} effort ${effort} ${style.dim('·')} ${mode}`,
+    style.dim(cwd),
     '',
-    `${style.dim('model  ')} ${model}`,
-    `${style.dim('cwd    ')} ${cwd}`,
-    `${style.dim(resumed ? 'resumed' : 'session')} ${session}`,
-    '',
-    style.dim('/help for commands · Ctrl-C cancels a turn · Ctrl-D exits'),
   ];
-  const rows = KNIGHT.map((art, i) => `${style.knight(art)}  ${facts[i] ?? ''}`);
+  const rows = MARK.map(([art, code], i) => ` ${paint(code, art)}  ${lines[i]}`);
   return `\n${rows.join('\n')}\n\n`;
 }

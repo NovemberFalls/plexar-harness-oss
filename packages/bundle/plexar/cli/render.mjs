@@ -12,9 +12,17 @@ export const style = {
   green: sgr('32', '39'),
   yellow: sgr('33', '39'),
   cyan: sgr('36', '39'),
-  knight: sgr('38;5;110', '39'),
   code: sgr('38;5;180', '39'),
 };
+
+/**
+ * @param {number} code 256-color palette index
+ * @param {string} text
+ * @returns {string} text in that foreground color, or plain when styling is off
+ */
+export function paint(code, text) {
+  return color ? `\x1b[38;5;${code}m${text}\x1b[39m` : text;
+}
 
 const TOOL_OUTPUT_LINES = 4;
 const ARG_KEYS = ['file_path', 'path', 'command', 'pattern', 'query', 'url', 'name', 'skill'];

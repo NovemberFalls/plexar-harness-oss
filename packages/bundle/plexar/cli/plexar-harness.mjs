@@ -8,11 +8,14 @@ import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 import { HarnessRuntime } from './acp.mjs';
-import { banner } from './knight.mjs';
+import { header } from './logo.mjs';
 import { Renderer, style } from './render.mjs';
+import { MODES, isTrusted, load, save } from './settings.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const EFFORTS = { off: 'off', high: 'high', default: '' };
+const CLEAR = '\x1b[2J\x1b[3J\x1b[H';
+const MODE_COLOR = { ask: style.yellow, 'auto-edit': style.cyan, 'full-access': style.red };
 
 const HELP = `Usage: plexar-harness [options] [prompt]
 
@@ -27,7 +30,8 @@ Options:
   -c, --continue      resume the newest session in this folder
   -r, --resume <id>   resume the given session
   -e, --effort <lvl>  reasoning effort: off | high | default
-      --read-only     ask before every write (DSH_PERMISSION_MODE=read-only)
+  -m, --mode <mode>   permissions: ask | auto-edit | full-access
+      --read-only     same as --mode ask
       --no-thinking   collapse thinking to one line
       --cwd <dir>     workspace folder (default: current folder)
   -v, --version       print the version
@@ -39,6 +43,8 @@ const COMMANDS = `Commands:
   /new                  start a fresh session
   /sessions             list resumable sessions in this folder
   /resume <n|id>        resume a listed session
+  /mode [ask|auto-edit|full-access]  show or set permissions (Shift+Tab cycles)
+  /compact, /goal, ...  other slash commands run in the harness itself
   /model [value]        show or set the model
   /effort [off|high|default]  show or set reasoning effort
   /thinking [on|off]    show or collapse thinking
@@ -54,6 +60,7 @@ function parseCli() {
       continue: { type: 'boolean', short: 'c' },
       resume: { type: 'string', short: 'r' },
       effort: { type: 'string', short: 'e' },
+      mode: { type: 'string', short: 'm' },
       'read-only': { type: 'boolean' },
       'no-thinking': { type: 'boolean' },
       cwd: { type: 'string' },
@@ -63,6 +70,10 @@ function parseCli() {
   });
   if (values.effort !== undefined && !(values.effort in EFFORTS)) {
     throw new Error(`--effort must be one of ${Object.keys(EFFORTS).join(', ')}`);
+  }
+  if (values['read-only']) values.mode = 'ask';
+  if (values.mode !== undefined && !MODES.some((m) => m.id === values.mode)) {
+    throw new Error(`--mode must be one of ${MODES.map((m) => m.id).join(', ')}`);
   }
   return { ...values, prompt: positionals.join(' ').trim() };
 }
@@ -79,17 +90,24 @@ function optionValues(configOptions, id) {
   return option ? option.options.flatMap((o) => o.options ?? [o]) : [];
 }
 
+const modeById = (id) => MODES.find((m) => m.id === id) ?? MODES[1];
+
 class App {
   constructor(args) {
     this.args = args;
     this.interactive = !args.print;
+    this.tty = this.interactive && process.stdin.isTTY && process.stdout.isTTY;
+    this.settings = load();
+    this.workspace = args.cwd ?? process.cwd();
+    // The preset last applied to the open session (none yet), and the one the user has selected.
+    this.mode = undefined;
+    this.pendingMode = modeById(args.mode ?? (this.interactive ? this.settings.mode : 'auto-edit'));
+    this.quiet = false;
     this.renderer = new Renderer({ showThinking: this.interactive && !args['no-thinking'] });
-    this.runtime = new HarnessRuntime({
-      workspace: args.cwd ?? process.cwd(),
-      env: args['read-only'] ? { DSH_PERMISSION_MODE: 'read-only' } : {},
-    });
+    this.runtime = null;
     this.sessionId = null;
     this.configOptions = [];
+    this.effortValue = undefined;
     this.busy = false;
     this.queue = [];
     this.listed = [];
@@ -98,19 +116,14 @@ class App {
   }
 
   async run() {
-    if (this.interactive) process.stdout.write(style.dim('starting Plexar Harness…\r'));
-    this.runtime.on('update', (sessionId, update) => {
-      if (sessionId === this.sessionId) this.renderer.update(update);
-    });
-    this.runtime.on('permission', (params, reply) => this.askPermission(params, reply));
-    this.runtime.on('exit', (code) => {
-      if (!this.closing) {
-        process.stderr.write(style.red(`\nharness exited (${code}): ${this.runtime.stderrTail.slice(-5).join('\n')}\n`));
-        process.exit(1);
-      }
-    });
-    await this.runtime.start();
-    const resumed = await this.openSession();
+    if (this.tty && !isTrusted(this.settings, this.workspace) && !(await this.askTrust())) {
+      process.stdout.write(style.dim('Not trusted; nothing was started.\n'));
+      return;
+    }
+    if (this.tty) process.stdout.write(`${CLEAR}${style.dim('starting Plexar Harness…')}`);
+    await this.startRuntime();
+    await this.openSession();
+    await this.applyMode();
     if (this.args.effort !== undefined) await this.setOption('reasoning_effort', EFFORTS[this.args.effort], false);
 
     if (!this.interactive) {
@@ -122,18 +135,78 @@ class App {
       return;
     }
 
-    process.stdout.write(
-      banner({
-        version: VERSION,
-        model: optionLabel(this.configOptions, 'model'),
-        cwd: this.runtime.workspace,
-        session: this.sessionId,
-        resumed,
-      }),
-    );
+    this.drawHeader();
     this.startRepl();
     if (this.args.prompt) this.enqueue(this.args.prompt);
     else this.rl.prompt();
+  }
+
+  drawHeader() {
+    const out = header({
+      version: VERSION,
+      model: optionLabel(this.configOptions, 'model'),
+      effort: optionLabel(this.configOptions, 'reasoning_effort').toLowerCase().replace('provider default', 'default'),
+      mode: MODE_COLOR[this.pendingMode.id](this.pendingMode.label),
+      cwd: this.runtime.workspace,
+    });
+    const hint = style.dim('  /help for commands · shift+tab cycles permissions · ctrl-c cancels a turn\n\n');
+    process.stdout.write(`${this.tty ? CLEAR : ''}${out}${hint}`);
+  }
+
+  /** Folder-trust gate, asked once per folder (or parent) and remembered in the settings file. */
+  askTrust() {
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    process.stdout.write(
+      `${CLEAR}\n ${style.bold('Do you trust the files in this folder?')}\n\n` +
+        `   ${this.workspace}\n\n` +
+        ` ${style.dim('Plexar Harness can read, edit and run files here. Only trust folders whose contents you know.')}\n\n` +
+        `   ${style.bold('1.')} Yes, trust this folder\n   ${style.bold('2.')} No, exit\n\n`,
+    );
+    return new Promise((resolveTrust) => {
+      rl.question(style.cyan(' › '), (answer) => {
+        rl.close();
+        const yes = answer.trim() === '' || answer.trim() === '1' || /^y/i.test(answer.trim());
+        if (yes) {
+          this.settings.trusted.push(this.workspace);
+          save(this.settings);
+        }
+        resolveTrust(yes);
+      });
+    });
+  }
+
+  async startRuntime() {
+    const runtime = new HarnessRuntime({ workspace: this.workspace });
+    runtime.on('update', (sessionId, update) => {
+      if (runtime === this.runtime && sessionId === this.sessionId && !this.quiet) this.renderer.update(update);
+    });
+    runtime.on('permission', (params, reply) => this.askPermission(params, reply));
+    runtime.on('exit', (code) => {
+      if (runtime === this.runtime && !this.closing) {
+        process.stderr.write(style.red(`\nharness exited (${code}): ${runtime.stderrTail.slice(-5).join('\n')}\n`));
+        process.exit(1);
+      }
+    });
+    this.runtime = runtime;
+    await runtime.start();
+  }
+
+  /**
+   * Put the open session under the selected permission preset with the harness `/permission` command.
+   * The switch is recorded in that session's log and takes effect on its next tool call; no restart.
+   */
+  async applyMode() {
+    if (this.pendingMode === this.mode) return;
+    const next = this.pendingMode;
+    this.quiet = true;
+    try {
+      await this.runtime.prompt(this.sessionId, `/permission ${next.env}`);
+    } finally {
+      this.quiet = false;
+    }
+    this.mode = next;
+    this.settings.mode = next.id;
+    save(this.settings);
   }
 
   async openSession() {
@@ -146,21 +219,42 @@ class App {
       const result = await this.runtime.resumeSession(id);
       this.sessionId = id;
       this.configOptions = result?.configOptions ?? this.configOptions;
-      return true;
+      return;
     }
     const created = await this.runtime.newSession();
     this.sessionId = created.sessionId;
     this.configOptions = created.configOptions ?? [];
-    return false;
+  }
+
+  promptText() {
+    return `${MODE_COLOR[this.pendingMode.id](this.pendingMode.id)} ${style.cyan('›')} `;
+  }
+
+  cycleMode() {
+    const index = MODES.indexOf(this.pendingMode);
+    this.pendingMode = MODES[(index + 1) % MODES.length];
+    this.settings.mode = this.pendingMode.id;
+    save(this.settings);
+    // Readline inserted the Shift+Tab sequence before this listener ran; drop it from the edit line.
+    this.rl.line = this.rl.line.replace(/\x1b\[Z|\t/g, '');
+    this.rl.cursor = Math.min(this.rl.cursor, this.rl.line.length);
+    this.rl.setPrompt(this.promptText());
+    process.stdout.write(`\r\x1b[2K${style.dim(`  ${this.pendingMode.label}: ${this.pendingMode.hint}`)}\n`);
+    this.rl.prompt(true);
   }
 
   startRepl() {
-    this.rl = createInterface({ input: process.stdin, output: process.stdout, prompt: style.knight('› '), historySize: 500 });
+    this.rl = createInterface({ input: process.stdin, output: process.stdout, prompt: this.promptText(), historySize: 500 });
     let lastInterrupt = 0;
     this.rl.on('line', (line) => this.enqueue(line));
+    if (this.tty) {
+      process.stdin.on('keypress', (_text, key) => {
+        if (key?.name === 'tab' && key.shift && !this.busy) setImmediate(() => this.cycleMode());
+      });
+    }
     this.rl.on('SIGINT', () => {
       if (this.busy) {
-        this.runtime.cancel(this.sessionId);
+        this.runtime?.cancel(this.sessionId);
         process.stdout.write(style.yellow('\n  cancelling…\n'));
         return;
       }
@@ -195,10 +289,12 @@ class App {
     }
     this.busy = false;
     if (this.stdinClosed) return this.exit();
+    this.rl.setPrompt(this.promptText());
     this.rl.prompt();
   }
 
   async turn(text) {
+    await this.applyMode();
     const started = Date.now();
     this.renderer.reset();
     if (this.interactive) process.stdout.write('\n');
@@ -219,11 +315,13 @@ class App {
       case 'quit':
         return this.exit();
       case 'clear':
-        return console.clear();
+        return this.drawHeader();
       case 'new': {
         const created = await this.runtime.newSession();
         this.sessionId = created.sessionId;
         this.configOptions = created.configOptions ?? this.configOptions;
+        this.mode = undefined;
+        await this.applyMode();
         return say(style.dim(`  new session ${this.sessionId}\n`));
       }
       case 'sessions': {
@@ -239,7 +337,20 @@ class App {
         const result = await this.runtime.resumeSession(id);
         this.sessionId = id;
         this.configOptions = result?.configOptions ?? this.configOptions;
+        this.mode = undefined;
+        await this.applyMode();
         return say(style.dim(`  resumed ${id}\n`));
+      }
+      case 'mode': {
+        if (!arg) {
+          MODES.forEach((m) => say(`  ${m === this.pendingMode ? style.bold('●') : ' '} ${MODE_COLOR[m.id](m.id.padEnd(12))} ${style.dim(m.hint)}`));
+          return say('');
+        }
+        const next = MODES.find((m) => m.id === arg);
+        if (!next) return say(style.yellow(`  /mode ${MODES.map((m) => m.id).join(' | ')}\n`));
+        this.pendingMode = next;
+        await this.applyMode();
+        return say(style.dim(`  permissions → ${next.label}\n`));
       }
       case 'model': {
         const values = optionValues(this.configOptions, 'model');
@@ -261,13 +372,15 @@ class App {
         this.renderer.showThinking = arg ? arg === 'on' : !this.renderer.showThinking;
         return say(style.dim(`  thinking ${this.renderer.showThinking ? 'shown' : 'collapsed'}\n`));
       default:
-        return say(style.yellow(`  unknown command /${name}; /help lists them\n`));
+        // Harness commands (`/compact`, `/goal`, `/permission`, ...) run in the harness; unknown ones reach the model.
+        return this.turn(line);
     }
   }
 
   async setOption(id, value, announce) {
     const result = await this.runtime.setOption(this.sessionId, id, value);
     this.configOptions = result?.configOptions ?? this.configOptions;
+    if (id === 'reasoning_effort') this.effortValue = value;
     if (announce) process.stdout.write(style.dim(`  ${id === 'model' ? 'model' : 'effort'} → ${optionLabel(this.configOptions, id)}\n\n`));
   }
 
@@ -295,7 +408,7 @@ class App {
 
   async shutdown() {
     this.closing = true;
-    await this.runtime.stop();
+    await this.runtime?.stop();
   }
 
   async exit() {

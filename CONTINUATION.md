@@ -101,6 +101,7 @@ mount. Measured faster than Claude Code and Codex on the same tasks: local rig, 
 - `tsconfig.host.json`: one reference to `packages/bundle/plexar`.
 - `tsconfig.client.json`: one reference to `packages/client/ui-brand-plexar`.
 - `pnpm-lock.yaml`: regenerated for the two workspace packages.
+- `packages/acp/acp/src/session.ts` (+ optional `dsh-commands` peer in its `package.json`, `tsconfig.json`, and a type import in `src/index.ts`): `runCommand` routes one-line `/command` prompts to the harness command registry, so `/permission`, `/compact` and `/goal` work over ACP. Candidate for an upstream PR.
 
 ## Gotchas
 
