@@ -44,6 +44,7 @@ mount. Measured faster than Claude Code and Codex on the same tasks: local rig, 
 | `packages/bundle/plexar/profiles/install.ps1` | Creates or refreshes all four profiles; idempotent |
 | `packages/bundle/plexar/profiles/*.patch.yml` | Per-profile layers (`plexar-acp`, `plexar-web`) |
 | `packages/bundle/plexar/studio/plexar_harness_client.py` | The client Studio vendors (`HarnessRuntime`); also the live smoke test |
+| `packages/bundle/plexar/cli/` | `plexar` terminal client (ACP over `plexar-acp`), launchers; reference `docs/plexar/08-cli.md` |
 | `packages/bundle/plexar/studio/check_api_drift.py` | Drift gate; fingerprint `6531d90f466fa00c` |
 | `packages/bundle/plexar/skills/` | Ten `orch-*` skills as `<name>/SKILL.md`, plus room for new ones |
 | `packages/client/ui-brand-plexar/` | Sidebar brand plugin for the Web UI |
@@ -51,6 +52,7 @@ mount. Measured faster than Claude Code and Codex on the same tasks: local rig, 
 | `docs/plexar/01-surfaces.md` … `docs/plexar/05-persistence-ops-and-quality.md` | Digest of upstream: surfaces, kernel, tools, config, persistence |
 | `docs/plexar/06-plexar-integration-and-gaps.md` | Capability matrix and gap list |
 | `docs/plexar/07-studio-api-contract.md` | **The Studio contract (v2).** Binding |
+| `docs/plexar/08-cli.md` | The `plexar` terminal client reference |
 | `C:\Code\Personal\plexar-framework\HANDOFF-plexar-harness.md` | Framework-team handoff (predates v2; this file supersedes it) |
 
 ## Profiles (`%USERPROFILE%\.dsh\profiles\`)
@@ -92,6 +94,7 @@ mount. Measured faster than Claude Code and Codex on the same tasks: local rig, 
 | ACP approval in read-only mode | One prompt, answered, file written |
 | All ten orch skills visible to the model | Pass |
 | Drift check green, fails on a tampered pin | Pass |
+| `plexar` CLI: banner, one-shot, tools, read-only approval, resume, continue (15-check gate) | Pass |
 
 ## Upstream lines we touch
 
@@ -116,9 +119,9 @@ mount. Measured faster than Claude Code and Codex on the same tasks: local rig, 
 3. **Typed skill commands:** a plugin turning `user-invocable` skills into slash commands, so `/orch-code-anth` works in the Web UI.
 4. **Port the orch skills properly.** They run today through a tool-map header; the ledger and lane logic still assume Claude Code.
 5. **MCP server over plexar-chat `chat/office`** for PDF and Office work.
-6. **`plexar` launcher** so the harness runs from any folder like `claude` or `codex`.
+6. ~~**`plexar` launcher**~~ Done: `plexar` CLI on the user PATH via `install.ps1`. Studio can host it as a terminal session like `claude`.
 7. **Per-turn `X-Plexar-Orch-*` headers** for rig-lane orchestration (`llm-pi-ai` has static headers only).
-8. **Observe the unverified update kinds** (`agent_thought_chunk` at effort `high`, `config_option_update`) and mark them in the contract.
+8. **Observe `config_option_update`** and mark it in the contract. `agent_thought_chunk` is observed.
 
 ## Telemetry
 

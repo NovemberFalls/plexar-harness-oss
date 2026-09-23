@@ -1,0 +1,90 @@
+# `plexar` — the terminal client
+
+`plexar` is an interactive terminal client for Plexar Harness, in the style of `claude` and `codex`. It runs the `plexar-acp` profile in the current folder and speaks ACP to it over stdio. That is the same wire and the same sessions that Studio (`07-studio-api-contract.md`) and the Web UI use. A session started in one of them can be resumed in the others.
+
+Source: `packages/bundle/plexar/cli/`. Plain Node ESM with no dependencies and no build step.
+
+| File | Role |
+|---|---|
+| `plexar.mjs` | Entry point: argument parsing, the input loop, slash commands, permission prompts |
+| `acp.mjs` | `HarnessRuntime`: spawns the profile and speaks JSON-RPC 2.0, one frame per line, on the child's stdio |
+| `render.mjs` | Draws each `session/update` kind; `style` ANSI helpers |
+| `knight.mjs` | The launch banner |
+| `plexar.cmd`, `plexar` | Launchers for Windows and POSIX shells |
+
+## Install
+
+1. Install the profiles and put the launcher on your PATH: `powershell -File packages/bundle/plexar/profiles/install.ps1`. The script is idempotent. It adds `packages/bundle/plexar/cli` to the user `Path` once.
+2. Open a new terminal, then run `plexar` in any folder.
+
+Requirements: Node `^22.19 || >=24`, `pnpm install` done in the checkout, and `PLEXAR_HARNESS_KEY` set (see `CONTINUATION.md`, "Rig and key").
+
+## Usage
+
+```
+plexar                      interactive session in the current folder
+plexar "task"               interactive, starting with this prompt
+plexar -p "task"            one turn, print the answer, exit
+plexar -c                   resume the newest session in this folder
+plexar --resume <id>        resume a session by id
+```
+
+| Flag | Effect |
+|---|---|
+| `-p`, `--print` | Run one turn without prompting and exit. The prompt comes from the arguments, or from stdin when there are none. Thinking is collapsed. Permission requests are rejected. |
+| `-c`, `--continue` | Resume the newest persisted session for this folder. With none, it starts a new one and says so on stderr. |
+| `-r`, `--resume <id>` | Resume the given session. |
+| `-e`, `--effort <off\|high\|default>` | Set `reasoning_effort` before the first turn. `default` selects the provider default. |
+| `--read-only` | Start the harness with `DSH_PERMISSION_MODE=read-only`, so every write asks first. |
+| `--no-thinking` | Collapse thinking to one `✻ thinking…` line per block. |
+| `--cwd <dir>` | Workspace folder. Default: the current folder. |
+| `-v`, `--version` | Print the bundle version. |
+| `-h`, `--help` | Print usage. |
+
+Environment: `PLEXAR_HARNESS_ROOT` selects the harness checkout that runs the profile. By default it is the checkout containing the client. `NO_COLOR` disables ANSI styling, which is also off when stdout is not a terminal. The rig variables (`PLEXAR_HARNESS_KEY`, `PLEXAR_RIG_URL`, `PLEXAR_MODEL`) pass through to the harness.
+
+## Commands
+
+| Command | Effect |
+|---|---|
+| `/help` | List commands. |
+| `/new` | Start a fresh session in this folder. |
+| `/sessions` | List up to 15 resumable sessions, newest first. The open session is not listed, because `session/list` returns inactive sessions only. |
+| `/resume <n\|id>` | Resume by list number or session id. |
+| `/model [value]` | Show the model and its choices, or set one by value or display name. |
+| `/effort [off\|high\|default]` | Show or set reasoning effort. |
+| `/thinking [on\|off]` | Show or collapse thinking. With no argument it toggles. |
+| `/clear` | Clear the screen. |
+| `/exit`, `/quit` | Quit. Ctrl-D also quits. |
+
+Keys: Ctrl-C during a turn sends `session/cancel`, and the turn ends with `cancelled`. At the prompt, Ctrl-C clears the line, and a second press within two seconds quits. Lines typed while a turn runs are queued and run in order.
+
+On exit the client prints `resume with: plexar --resume <id>`. Sessions are stored by the harness at `%USERPROFILE%\.dsh\sessions\` and are never deleted by the client.
+
+## What it draws
+
+| ACP update | Terminal output |
+|---|---|
+| `agent_thought_chunk` | Dim italic text after `✻`, or one `✻ thinking…` line when collapsed |
+| `agent_message_chunk` | Answer text, rendered line by line: headings bold, inline `code` and code fences colored, `**bold**` |
+| `tool_call` | `● <tool>(<main argument>)`, taken from `file_path`, `path`, `command`, `pattern`, `query`, `url`, `name` or `skill` |
+| `tool_call_update` (completed or failed) | Up to four non-blank output lines under `⎿`, then `… +N lines`. A failed call is drawn in red. |
+| `usage_update` | Kept for the turn footer |
+| any other kind | Not drawn |
+
+Each turn ends with a footer: `<used>/<size> ctx (<pct>%) · <seconds>s`, plus the stop reason when it is not `end_turn`.
+
+Permission requests (`session/request_permission`) list the harness's options by number. Enter picks the first option. The chosen `optionId` is sent back, and an unknown number cancels the request.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Interactive session ended normally, or `-p` finished with `end_turn` |
+| `1` | `-p` ended with any other stop reason, a bad flag, or the harness exited or failed to start (the last harness stderr lines are printed) |
+
+## Limits
+
+- No session titles: ACP does not carry them (`07-studio-api-contract.md`, "Cannot / does not"). `/sessions` shows ids.
+- No `/compact` or `/goal`: the harness exposes those in the Web UI only. Skills are reached by asking the model.
+- Answer markdown is drawn line by line as it streams. Tables and lists print as their source text.

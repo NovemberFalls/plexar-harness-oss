@@ -56,7 +56,7 @@ Claude Code and Codex sessions.
 | Kind | Carries |
 |---|---|
 | `agent_message_chunk` | Answer text, `content.text`. `text_of()` joins them. Observed. |
-| `agent_thought_chunk` | Reasoning text. Documented upstream; not yet observed (tests ran at effort `off`). |
+| `agent_thought_chunk` | Reasoning text, `content.text`, keyed by `messageId`. Observed at effort `high` (2026-09-22). |
 | `tool_call`, `tool_call_update` | Tool name, arguments, status and output for tool cards. Observed. |
 | `usage_update` | Context usage. Observed. |
 | `config_option_update` | Model or effort changed. Documented upstream; not yet observed. |
