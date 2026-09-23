@@ -72,7 +72,7 @@ The prompt shows the current mode (`auto-edit ›`). Shift+Tab cycles modes, and
 | `/effort [off\|high\|default]` | Show or set reasoning effort. |
 | `/thinking [on\|off]` | Show or collapse thinking. With no argument it toggles. |
 | `/clear` | Clear the screen and redraw the header. |
-| `/exit`, `/quit` | Quit. Ctrl-D also quits. |
+| `/exit`, `/quit`, `exit`, `quit` | Quit. A bare `exit` or `quit` line never reaches the model. Ctrl-D also quits. |
 | any other `/name ...` | Sent to the harness. Registered harness commands (`/compact`, `/goal`, `/permission`, `/feedback`) run there and print their result; anything else reaches the model as text. |
 
 Keys: Ctrl-C during a turn sends `session/cancel`, and the turn ends with `cancelled`. At the prompt, Ctrl-C clears the line, and a second press within two seconds quits. Lines typed while a turn runs are queued and run in order.

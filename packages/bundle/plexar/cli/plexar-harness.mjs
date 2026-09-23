@@ -280,6 +280,8 @@ class App {
     while (this.queue.length > 0) {
       const line = this.queue.shift().trim();
       if (!line) continue;
+      // A bare `exit` or `quit` means the user wants out, as in `claude` and `codex`; it never reaches the model.
+      if (/^(exit|quit)$/i.test(line)) return this.exit();
       try {
         if (line.startsWith('/')) await this.command(line);
         else await this.turn(line);

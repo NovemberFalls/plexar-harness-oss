@@ -122,6 +122,8 @@ mount. Measured faster than Claude Code and Codex on the same tasks: local rig, 
 5. **MCP server over plexar-chat `chat/office`** for PDF and Office work.
 6. ~~**Launcher**~~ Done: `plexar-harness` CLI on the user PATH via `install.ps1` (`plexar` is the Plexar Framework CLI). Studio can host it as a terminal session like `claude`.
 7. **Per-turn `X-Plexar-Orch-*` headers** for rig-lane orchestration (`llm-pi-ai` has static headers only).
+9. **Windows sandbox write grant fails in this repo.** A live CLI session in `C:\Code\Personal\plexar-harness` got `pwsh` → `SetNamedSecurityInfoW failed (Win32 5): grantWrite(C:\Code\Personal\plexar-harness)` under `workspace-write` (2026-09-23). Access denied setting the folder ACL, so model shell commands fail in auto-edit mode here. Reproduce, then find why (`packages/sandbox/sandbox-windows-acl`).
+10. **Compaction backend** (`compaction-plexar`): rules-first pruning, a summary pass over user turns and decisions, chunked labelling of what to keep versus drop, instructions pinned, plus the `tool-session-query` search tool mounted so compacted-away history stays one search away. Gate: a recall test that plants facts early and asks for them after compaction.
 8. **Observe `config_option_update`** and mark it in the contract. `agent_thought_chunk` is observed.
 
 ## Telemetry
