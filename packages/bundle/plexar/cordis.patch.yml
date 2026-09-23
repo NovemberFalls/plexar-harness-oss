@@ -26,6 +26,12 @@
             name: Plexar Qwen
             contextWindow: 131072
             maxTokens: 16384
+            # vLLM's Qwen chat template takes enable_thinking; off/high map to false/true.
+            compat:
+              thinkingFormat: qwen-chat-template
+            reasoningEfforts:
+              off:
+              high: high
 
 - id: agent-default-model
   config:
@@ -74,3 +80,9 @@
 - id: ui-settings-models
   config:
     credentialOnboarding: false
+
+# ---- Plexar skills: in-house SKILL.md bundles shipped with this package -------
+- id: skill-filesystem
+  config:
+    customSkillDirs:
+      - !!js (process.env.PLEXAR_HARNESS_ROOT ?? 'C:/Code/Personal/plexar-harness') + '/packages/bundle/plexar/skills'
