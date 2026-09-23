@@ -11,18 +11,9 @@ export const style = {
   red: sgr('31', '39'),
   green: sgr('32', '39'),
   yellow: sgr('33', '39'),
-  cyan: sgr('36', '39'),
+  accent: sgr('38;2;255;140;40', '39'),
   code: sgr('38;5;180', '39'),
 };
-
-/**
- * @param {number} code 256-color palette index
- * @param {string} text
- * @returns {string} text in that foreground color, or plain when styling is off
- */
-export function paint(code, text) {
-  return color ? `\x1b[38;5;${code}m${text}\x1b[39m` : text;
-}
 
 const TOOL_OUTPUT_LINES = 4;
 const ARG_KEYS = ['file_path', 'path', 'command', 'pattern', 'query', 'url', 'name', 'skill'];
@@ -148,7 +139,7 @@ export class Renderer {
       case 'tool_call': {
         this.#enter(`tool:${update.toolCallId}`);
         this.tools.set(update.toolCallId, update.title);
-        this.#write(`${style.cyan('●')} ${style.bold(update.title ?? 'tool')}${style.dim(`(${toolArgs(update.rawInput)})`)}\n`);
+        this.#write(`${style.accent('●')} ${style.bold(update.title ?? 'tool')}${style.dim(`(${toolArgs(update.rawInput)})`)}\n`);
         break;
       }
       case 'tool_call_update': {

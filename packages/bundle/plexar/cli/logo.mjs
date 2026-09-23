@@ -1,12 +1,13 @@
-/** Launch header: the Plexar hex mark beside the session facts. */
-import { paint, style } from './render.mjs';
+/** Launch header: the Plexar mark (an exclamation mark in a hexagon, orange gradient) beside the session facts. */
+import { PALETTE, bold, dim, fg, gradient } from './tui/term.mjs';
 
-// An exclamation mark in a hexagon ("attention"), drawn in half blocks; one 256-color code per row.
-const MARK = [
-  [' ▄▀█▀▄ ', 44],
-  ['█  █  █', 38],
-  ['█  ▄  █', 69],
-  [' ▀▄▄▄▀ ', 99],
+// Half-block art, one row per line; each row is colored from deep to light orange, rows get lighter downward.
+const MARK = [' ▄▀█▀▄ ', '█  █  █', '█  ▄  █', ' ▀▄▄▄▀ '];
+const ROW_COLORS = [
+  [PALETTE.orangeDeep, PALETTE.orange],
+  [PALETTE.orangeDeep, PALETTE.orange],
+  [PALETTE.orange, PALETTE.orangeLight],
+  [PALETTE.orange, PALETTE.orangeLight],
 ];
 
 /**
@@ -15,11 +16,11 @@ const MARK = [
  */
 export function header({ version, model, effort, mode, cwd }) {
   const lines = [
-    `${style.bold('Plexar Harness')} ${style.dim(`v${version}`)}`,
-    `${model} ${style.dim('·')} effort ${effort} ${style.dim('·')} ${mode}`,
-    style.dim(cwd),
+    `${bold(gradient('Plexar Harness'))} ${dim(`v${version}`)}`,
+    `${fg(PALETTE.text, model)} ${dim('·')} effort ${effort} ${dim('·')} ${mode}`,
+    dim(cwd),
     '',
   ];
-  const rows = MARK.map(([art, code], i) => ` ${paint(code, art)}  ${lines[i]}`);
+  const rows = MARK.map((art, i) => ` ${gradient(art, ...ROW_COLORS[i])}  ${lines[i]}`);
   return `\n${rows.join('\n')}\n\n`;
 }

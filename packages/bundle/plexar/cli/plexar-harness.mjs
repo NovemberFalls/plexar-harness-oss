@@ -5,7 +5,7 @@
  * ones Studio and the Web UI list. Reference: docs/plexar/08-cli.md.
  */
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -14,11 +14,66 @@ import { HarnessRuntime, harnessRoot } from './acp.mjs';
 import { header } from './logo.mjs';
 import { Renderer, style } from './render.mjs';
 import { MODES, isTrusted, load, save } from './settings.mjs';
+import { Composer } from './tui/composer.mjs';
+import { pushKeys, startKeys, stopKeys } from './tui/keys.mjs';
+import { select } from './tui/select.mjs';
+import { Screen, Spinner } from './tui/spinner.mjs';
+import { PALETTE, dim as tdim, fg } from './tui/term.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const EFFORTS = { off: 'off', high: 'high', default: '' };
 const CLEAR = '\x1b[2J\x1b[3J\x1b[H';
-const MODE_COLOR = { ask: style.yellow, 'auto-edit': style.cyan, 'full-access': style.red };
+const MODE_COLOR = {
+  ask: (t) => fg(PALETTE.orangeLight, t),
+  'auto-edit': (t) => fg(PALETTE.orange, t),
+  'full-access': (t) => fg([235, 70, 60], t),
+};
+
+/** Slash commands the client runs itself, for the `/` menu. */
+const LOCAL_COMMANDS = [
+  { name: 'help', description: 'list commands' },
+  { name: 'mode', description: 'show or set permissions (ask, auto-edit, full-access)' },
+  { name: 'model', description: 'show or set the model' },
+  { name: 'effort', description: 'reasoning effort: off, high or default' },
+  { name: 'new', description: 'start a fresh session' },
+  { name: 'sessions', description: 'list resumable sessions in this folder' },
+  { name: 'resume', description: 'resume a listed session' },
+  { name: 'thinking', description: 'show or collapse thinking' },
+  { name: 'clear', description: 'clear the screen' },
+  { name: 'exit', description: 'quit' },
+];
+
+/** Commands registered in the harness itself (run over ACP), for the `/` menu. */
+const HARNESS_COMMANDS = [
+  { name: 'compact', description: 'condense older history into a summary' },
+  { name: 'goal', description: 'set or show the session goal' },
+  { name: 'permission', description: 'harness permission preset (same as /mode)' },
+  { name: 'feedback', description: 'send feedback on this session' },
+];
+
+/** Plexar skills from the bundle's skills folder; typing one asks the model to load it. */
+function skillCommands() {
+  const dir = new URL('../skills/', import.meta.url);
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory());
+  } catch (error) {
+    // No skills folder in this checkout: the menu lists commands only.
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+  return entries.map((entry) => {
+    let description = 'Plexar skill';
+    try {
+      const head = readFileSync(new URL(`${entry.name}/SKILL.md`, dir), 'utf8').slice(0, 2000);
+      description = /^description:\s*(.+)$/m.exec(head)?.[1]?.replace(/^['"]|['"]$/g, '') ?? description;
+    } catch (error) {
+      // A skill folder without a readable SKILL.md still lists by name.
+      description = `Plexar skill (${error.code ?? 'unreadable'})`;
+    }
+    return { name: entry.name, description };
+  });
+}
 
 const HELP = `Usage: plexar-harness [options] [prompt]
 
@@ -106,7 +161,11 @@ class App {
     this.mode = undefined;
     this.pendingMode = modeById(args.mode ?? (this.interactive ? this.settings.mode : 'auto-edit'));
     this.quiet = false;
-    this.renderer = new Renderer({ showThinking: this.interactive && !args['no-thinking'] });
+    this.screen = new Screen();
+    this.spinner = new Spinner(this.screen);
+    this.renderer = new Renderer({ out: this.tty ? this.screen : process.stdout, showThinking: this.interactive && !args['no-thinking'] });
+    this.menu = [...LOCAL_COMMANDS, ...HARNESS_COMMANDS, ...skillCommands()];
+    this.lastInterrupt = 0;
     this.runtime = null;
     this.sessionId = null;
     this.configOptions = [];
@@ -119,15 +178,21 @@ class App {
   }
 
   async run() {
+    if (this.tty) startKeys();
     if (this.tty && !isTrusted(this.settings, this.workspace) && !(await this.askTrust())) {
       process.stdout.write(style.dim('Not trusted; nothing was started.\n'));
+      stopKeys();
       return;
     }
-    if (this.tty) process.stdout.write(`${CLEAR}${style.dim('starting Plexar Harness…')}`);
+    if (this.tty) {
+      process.stdout.write(CLEAR);
+      this.spinner.start('Waking the harness…');
+    }
     await this.startRuntime();
     await this.openSession();
     await this.applyMode();
     if (this.args.effort !== undefined) await this.setOption('reasoning_effort', EFFORTS[this.args.effort], false);
+    if (this.tty) this.spinner.stop();
 
     if (!this.interactive) {
       const text = this.args.prompt || (await readStdin());
@@ -139,9 +204,74 @@ class App {
     }
 
     this.drawHeader();
+    if (this.tty) return this.tuiLoop();
     this.startRepl();
     if (this.args.prompt) this.enqueue(this.args.prompt);
     else this.rl.prompt();
+    return undefined;
+  }
+
+  /** Terminal UI: framed composer, `/` menu, animated turns, arrow-key prompts. */
+  async tuiLoop() {
+    this.composer = new Composer({
+      commands: () => this.menu,
+      status: () => this.statusLine(),
+      onShiftTab: () => this.cycleModeTui(),
+      onInterrupt: () => this.interruptIdle(),
+      onEof: () => this.exit(),
+    });
+    // While a turn runs the composer is closed; this handler keeps Ctrl-C and Shift+Tab live.
+    pushKeys((_text, key) => {
+      if (key.ctrl && key.name === 'c') {
+        this.runtime?.cancel(this.sessionId);
+        this.screen.write(fg(PALETTE.orangeLight, '\n  cancelling…\n'));
+      } else if (key.name === 'tab' && key.shift) {
+        this.cycleModeTui();
+      }
+    });
+    if (this.args.prompt) await this.handleLine(this.args.prompt);
+    for (;;) await this.handleLine(await this.composer.read());
+  }
+
+  statusLine() {
+    if (Date.now() - this.lastInterrupt < 2000) return tdim('press ctrl-c again to exit');
+    const color = MODE_COLOR[this.pendingMode.id];
+    return `${color('››')} ${color(this.pendingMode.label)} on ${tdim('(shift+tab to cycle) · / for commands · ctrl-c to cancel a turn')}`;
+  }
+
+  cycleModeTui() {
+    const index = MODES.indexOf(this.pendingMode);
+    this.pendingMode = MODES[(index + 1) % MODES.length];
+    this.settings.mode = this.pendingMode.id;
+    save(this.settings);
+    this.composer?.draw();
+  }
+
+  interruptIdle() {
+    if (Date.now() - this.lastInterrupt < 2000) return this.exit();
+    this.lastInterrupt = Date.now();
+    this.composer.draw();
+    setTimeout(() => this.composer?.draw(), 2100);
+    return undefined;
+  }
+
+  async handleLine(raw) {
+    const line = raw.trim();
+    if (!line) return;
+    if (/^(exit|quit)$/i.test(line)) {
+      await this.exit();
+      return;
+    }
+    this.busy = true;
+    try {
+      if (line.startsWith('/')) await this.command(line);
+      else await this.turn(line);
+    } catch (error) {
+      this.spinner.stop();
+      process.stdout.write(style.red(`  ${error.message}\n\n`));
+    } finally {
+      this.busy = false;
+    }
   }
 
   drawHeader() {
@@ -152,30 +282,21 @@ class App {
       mode: MODE_COLOR[this.pendingMode.id](this.pendingMode.label),
       cwd: this.runtime.workspace,
     });
-    const hint = style.dim('  /help for commands · shift+tab cycles permissions · ctrl-c cancels a turn\n\n');
+    const hint = this.tty ? '' : style.dim('  /help for commands · shift+tab cycles permissions · ctrl-c cancels a turn\n\n');
     process.stdout.write(`${this.tty ? CLEAR : ''}${out}${hint}`);
   }
 
   /** Folder-trust gate, asked once per folder (or parent) and remembered in the settings file. */
-  askTrust() {
-    const rl = createInterface({ input: process.stdin, output: process.stdout });
+  async askTrust() {
     process.stdout.write(
-      `${CLEAR}\n ${style.bold('Do you trust the files in this folder?')}\n\n` +
-        `   ${this.workspace}\n\n` +
-        ` ${style.dim('Plexar Harness can read, edit and run files here. Only trust folders whose contents you know.')}\n\n` +
-        `   ${style.bold('1.')} Yes, trust this folder\n   ${style.bold('2.')} No, exit\n\n`,
+      `${CLEAR}\n ${style.bold('Do you trust the files in this folder?')}\n\n   ${this.workspace}\n\n` +
+        ` ${style.dim('Plexar Harness can read, edit and run files here. Only trust folders whose contents you know.')}\n\n`,
     );
-    return new Promise((resolveTrust) => {
-      rl.question(style.cyan(' › '), (answer) => {
-        rl.close();
-        const yes = answer.trim() === '' || answer.trim() === '1' || /^y/i.test(answer.trim());
-        if (yes) {
-          this.settings.trusted.push(this.workspace);
-          save(this.settings);
-        }
-        resolveTrust(yes);
-      });
-    });
+    const choice = await select({ title: 'Trust this folder?', options: ['Yes, trust this folder', 'No, exit'] });
+    if (choice !== 0) return false;
+    this.settings.trusted.push(this.workspace);
+    save(this.settings);
+    return true;
   }
 
   async startRuntime() {
@@ -230,7 +351,7 @@ class App {
   }
 
   promptText() {
-    return `${MODE_COLOR[this.pendingMode.id](this.pendingMode.id)} ${style.cyan('›')} `;
+    return `${MODE_COLOR[this.pendingMode.id](this.pendingMode.id)} ${style.accent('›')} `;
   }
 
   cycleMode() {
@@ -303,7 +424,16 @@ class App {
     const started = Date.now();
     this.renderer.reset();
     if (this.interactive) process.stdout.write('\n');
-    const result = await this.runtime.prompt(this.sessionId, text);
+    if (this.tty) {
+      this.screen.atLineStart = true;
+      this.spinner.start();
+    }
+    let result;
+    try {
+      result = await this.runtime.prompt(this.sessionId, text);
+    } finally {
+      if (this.tty) this.spinner.stop();
+    }
     this.renderer.endTurn(result?.stopReason, Date.now() - started);
     return result ?? {};
   }
@@ -391,12 +521,23 @@ class App {
 
   askPermission(params, reply) {
     const options = params.options ?? [];
-    const title = params.toolCall?.title ?? 'a tool';
+    // The request names the call by id; the renderer saw its `tool_call` and knows the tool.
+    const title = params.toolCall?.title ?? this.renderer.tools.get(params.toolCall?.toolCallId) ?? 'a tool';
     const reject = () => reply(options.find((o) => o.kind === 'reject_once')?.optionId ?? null);
     const choose = (answer) => {
       const index = answer.trim() === '' ? 0 : Number(answer.trim()) - 1;
       reply(options[index]?.optionId ?? null);
     };
+    if (this.tty) {
+      this.spinner.stop();
+      if (!this.screen.atLineStart) process.stdout.write('\n');
+      void select({ title: `Allow ${title}?`, options: options.map((o) => o.name) }).then((i) => {
+        reply(i < 0 ? (options.find((o) => o.kind === 'reject_once')?.optionId ?? null) : options[i].optionId);
+        this.screen.atLineStart = true;
+        if (this.busy) this.spinner.start();
+      });
+      return undefined;
+    }
     // `-p` has no one to ask: refuse, so a one-shot run never writes past the sandbox unattended.
     if (!this.rl) return reject();
     process.stdout.write(`\n${style.yellow('?')} ${style.bold(`Allow ${title}?`)}\n`);
@@ -419,6 +560,8 @@ class App {
   async exit() {
     if (this.closing) return;
     this.rl?.close();
+    this.spinner.stop();
+    if (this.tty) stopKeys();
     process.stdout.write(style.dim(`\nresume with: plexar-harness --resume ${this.sessionId}\n`));
     await this.shutdown();
     process.exit(0);
