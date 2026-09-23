@@ -102,6 +102,10 @@ const plain = rendered.replace(/\x1b\[[0-9;]*m/g, '').split('\n');
 check('answer rows fit 50 columns', plain.every((l) => l.length <= 50), plain.join('\n'));
 check('answer starts under a bullet and continues indented', plain[0].startsWith('● ') && plain[1].startsWith('  ') && !plain[1].startsWith('   '), plain.join('\n'));
 
+const { explain } = await import(`${cli}errors.mjs`);
+check('rig loading error reads as a sentence', explain(new Error('turn failed: 503: {"message":"Model x is not ready: loading model weights (55%).","type":"engine_unavailable"}')) === 'The Plexar rig is still loading the model (55%). Try again in a moment.');
+check('unknown errors pass through', explain(new Error('boom')) === 'boom');
+
 const { spawnSync } = await import('node:child_process');
 const { fileURLToPath } = await import('node:url');
 const env = { ...process.env };

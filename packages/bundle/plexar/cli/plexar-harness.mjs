@@ -11,6 +11,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { HarnessRuntime, harnessRoot } from './acp.mjs';
+import { explain } from './errors.mjs';
 import { attention, header } from './logo.mjs';
 import { Renderer, style } from './render.mjs';
 import { MODES, isTrusted, load, save } from './settings.mjs';
@@ -269,7 +270,7 @@ class App {
       else await this.turn(line);
     } catch (error) {
       this.spinner.stop();
-      process.stdout.write(style.red(`  ${error.message}\n\n`));
+      process.stdout.write(style.red(`  ${explain(error)}\n\n`));
     } finally {
       this.busy = false;
     }
@@ -415,7 +416,7 @@ class App {
         if (line.startsWith('/')) await this.command(line);
         else await this.turn(line);
       } catch (error) {
-        process.stdout.write(style.red(`  ${error.message}\n\n`));
+        process.stdout.write(style.red(`  ${explain(error)}\n\n`));
       }
     }
     this.busy = false;
@@ -623,6 +624,6 @@ try {
     process.exitCode = 1;
   } else await new App(args).run();
 } catch (error) {
-  process.stderr.write(style.red(`plexar-harness: ${error.message}\n`));
+  process.stderr.write(style.red(`plexar-harness: ${explain(error)}\n`));
   process.exit(1);
 }
