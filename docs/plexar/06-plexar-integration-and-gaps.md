@@ -10,7 +10,7 @@ Source: `packages/bundle/plexar/cordis.patch.yml`, `packages/bundle/plexar/READM
 
 | Row id | Action | What it does | Why |
 |---|---|---|---|
-| `llm-pi-ai` | override `config.providers.plexar` | Registers a hand-declared route `plexar`: `displayName: Plexar Rig`, `apiKeyEnv: PLEXAR_HARNESS_KEY`, `api: openai-completions`, `baseURL: (PLEXAR_RIG_URL ?? 'http://192.168.2.228:8760') + '/v1'`, `retryPolicy: {mode: normal, maxRetries: 2}`, one model entry `id: PLEXAR_MODEL ?? 'qwen3.8-27b'` with `contextWindow: 131072`, `maxTokens: 16384` | Points the harness at the self-hosted vLLM/Qwen rig instead of any hosted provider — see `docs/plexar/04-configuration-and-plugins.md` section 4 for the full `PiAiProviderProfile` field set this row uses |
+| `llm-pi-ai` | override `config.providers.plexar` | Registers a hand-declared route `plexar`: `displayName: Plexar Rig`, `apiKeyEnv: PLEXAR_HARNESS_KEY`, `api: openai-completions`, `baseURL: (PLEXAR_RIG_URL ?? 'https://plexar-llm.boord-its.com') + '/v1'`, `retryPolicy: {mode: normal, maxRetries: 2}`, one model entry `id: PLEXAR_MODEL ?? 'qwen3.8-27b'` with `contextWindow: 131072`, `maxTokens: 16384` | Points the harness at the self-hosted vLLM/Qwen rig instead of any hosted provider — see `docs/plexar/04-configuration-and-plugins.md` section 4 for the full `PiAiProviderProfile` field set this row uses |
 | `agent-default-model` | override | `provider: plexar`, `model: PLEXAR_MODEL ?? 'qwen3.8-27b'` | Makes the rig route the session default instead of `deepseek-official`/`deepseek-flash` |
 | `system-prompt` | override | `personaPrefix`: "You are Plexar, a coding agent running on a self-hosted {{model}} model. Work in the repository you are given. Prefer reading files and running commands over guessing." `personaSuffix`: "Your working directory is {{cwd}}." | Re-personas the agent per `docs/plexar/04-configuration-and-plugins.md` section 4's `system-prompt` row (`{{model}}`/`{{cwd}}` interpolation) |
 | `llm-deepseek` | `disabled: true` | Turns off the DeepSeek-cloud model adapter | No DeepSeek-cloud traffic |
@@ -47,7 +47,7 @@ pnpm dsh --profile plexar "run the tests"
 pnpm dsh --profile plexar --json "summarize this repo" > events.jsonl
 ```
 
-`PLEXAR_RIG_URL` overrides `http://192.168.2.228:8760`; `PLEXAR_MODEL` overrides `qwen3.8-27b`. For `plexar-web`: build first (`pnpm run build`, Node 24), then `pnpm dsh --profile plexar-web`, opens `http://127.0.0.1:3080`. Source-mode gotchas (Node ≥ 22.19/24 required, `TSX_TSCONFIG_PATH` for out-of-repo invocation, harmless `typert-loader` warning, WireGuard hijacking `192.168.2.0/24`) are recorded verbatim in `packages/bundle/plexar/README.md` and cross-referenced in `docs/plexar/04-configuration-and-plugins.md` section 5.
+`PLEXAR_RIG_URL` overrides `https://plexar-llm.boord-its.com`; `PLEXAR_MODEL` overrides `qwen3.8-27b`. For `plexar-web`: build first (`pnpm run build`, Node 24), then `pnpm dsh --profile plexar-web`, opens `http://127.0.0.1:3080`. Source-mode gotchas (Node ≥ 22.19/24 required, `TSX_TSCONFIG_PATH` for out-of-repo invocation, harmless `typert-loader` warning, WireGuard hijacking `192.168.2.0/24`) are recorded verbatim in `packages/bundle/plexar/README.md` and cross-referenced in `docs/plexar/04-configuration-and-plugins.md` section 5.
 
 ## 2. Capability matrix
 
@@ -215,7 +215,7 @@ For quick reference, every environment variable the plexar bundle or its cited s
 | Variable | Consumed by | Default if unset | Source |
 |---|---|---|---|
 | `PLEXAR_HARNESS_KEY` | `llm-pi-ai` route `plexar`, via `apiKeyEnv` | none (rig requires it off-loopback) | `packages/bundle/plexar/cordis.patch.yml`, section 1.3 above |
-| `PLEXAR_RIG_URL` | `llm-pi-ai` route `plexar`, `baseURL` | `http://192.168.2.228:8760` | `packages/bundle/plexar/cordis.patch.yml` |
+| `PLEXAR_RIG_URL` | `llm-pi-ai` route `plexar`, `baseURL` | `https://plexar-llm.boord-its.com` | `packages/bundle/plexar/cordis.patch.yml` |
 | `PLEXAR_MODEL` | `llm-pi-ai` route `plexar` model id, and `agent-default-model.model` | `qwen3.8-27b` | `packages/bundle/plexar/cordis.patch.yml` |
 | `DSH_HOME` | Harness home root for all profiles (not plexar-specific) | `~/.dsh` | `docs/plexar/05-persistence-ops-and-quality.md` section 2 |
 | `DSH_PERMISSION_MODE` | `sandbox-policy.mode` and the `approval.policy` expression (not plexar-specific, but inherited unmodified) | `workspace-write` (sandbox), which maps to `ask` (approval) unless `danger-full-access` | `docs/plexar/04-configuration-and-plugins.md` section 3 |
@@ -229,7 +229,7 @@ Terms that are not upstream `dsh` vocabulary (upstream terms are defined in `01`
 
 | Term | Meaning |
 |---|---|
-| the rig | Plexar's self-hosted vLLM/Qwen inference box, reached via `PLEXAR_RIG_URL` (default `http://192.168.2.228:8760`) |
+| the rig | Plexar's self-hosted vLLM/Qwen inference box, reached via `PLEXAR_RIG_URL` (default `https://plexar-llm.boord-its.com`) |
 | `plexar` (route) | The `llm-pi-ai` provider route name the plexar bundle registers for the rig — distinct from `plexar` (profile) and `plexar-harness` (this repo) |
 | `plexar` (profile) | The headless `dsh` profile (`base + headless + plexar` bundle) |
 | `plexar-web` | The interactive web `dsh` profile (`base + web-app + plexar` bundle) |

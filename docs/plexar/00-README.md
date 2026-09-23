@@ -49,7 +49,7 @@ pnpm run build
 pnpm dsh --profile plexar-web
 ```
 
-`PLEXAR_RIG_URL` overrides the rig base (`http://192.168.2.228:8760`); `PLEXAR_MODEL` overrides the served model (`qwen3.8-27b`). Full gotchas (Node version, source-mode tsconfig, WireGuard conflicts) are in `packages/bundle/plexar/README.md` and repeated in `docs/plexar/04-configuration-and-plugins.md` section 5 and `docs/plexar/06-plexar-integration-and-gaps.md` section 1.4.
+`PLEXAR_RIG_URL` overrides the rig base (`https://plexar-llm.boord-its.com`); `PLEXAR_MODEL` overrides the served model (`qwen3.8-27b`). Full gotchas (Node version, source-mode tsconfig, WireGuard conflicts) are in `packages/bundle/plexar/README.md` and repeated in `docs/plexar/04-configuration-and-plugins.md` section 5 and `docs/plexar/06-plexar-integration-and-gaps.md` section 1.4.
 
 ## How to read this in an hour
 

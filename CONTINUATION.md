@@ -70,7 +70,7 @@ mount. Measured faster than Claude Code and Codex on the same tasks: local rig, 
 
 ## Rig and key
 
-- Route `plexar` → `http://192.168.2.228:8760/v1`, model `qwen3.8-27b`. Overrides: `PLEXAR_RIG_URL`, `PLEXAR_MODEL`.
+- Route `plexar` → `https://plexar-llm.boord-its.com/v1` (public; default since 2026-09-23, because the LAN address `http://192.168.2.228:8760` only answers on Len's LAN), model `qwen3.8-27b`. Overrides: `PLEXAR_RIG_URL`, `PLEXAR_MODEL`.
 - Key `PLEXAR_HARNESS_KEY` is set in Len's Windows user environment. Rig key id `key_9dfcca42cccd49db`, label "Plexar Harness", scope guest, models `*`, visible in the plexar-llm key table.
 - The rig owner credential never leaves the rig. Mint keys over `ssh -b 192.168.2.23 len@192.168.2.228` against `127.0.0.1:8760`.
 - The work VPN (WireGuard) hijacks `192.168.2.0/24`; drop it if the rig times out.

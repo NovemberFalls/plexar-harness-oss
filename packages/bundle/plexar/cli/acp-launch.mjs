@@ -62,13 +62,13 @@ function ensureProfile() {
 }
 
 async function preflight(key) {
-  const base = (process.env.PLEXAR_RIG_URL ?? 'http://192.168.2.228:8760').replace(/\/$/, '');
+  const base = (process.env.PLEXAR_RIG_URL ?? 'https://plexar-llm.boord-its.com').replace(/\/$/, '');
   let response;
   try {
     response = await fetch(`${base}/v1/models`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(8000) });
   } catch (error) {
     const cause = error.cause?.code ?? error.cause?.errors?.[0]?.code ?? (error.name === 'TimeoutError' ? 'timeout' : error.message);
-    fail('rig_unreachable', `the Plexar rig at ${base} did not answer (${cause}); check the network (a VPN can hide it)`);
+    fail('rig_unreachable', `the Plexar rig at ${base} did not answer (${cause}); check the network, or point PLEXAR_RIG_URL at a rig you can reach`);
   }
   if (response.status === 401 || response.status === 403) {
     fail('key_rejected', `the Plexar rig refused PLEXAR_HARNESS_KEY (HTTP ${response.status}); request a new key from your Plexar admin`);

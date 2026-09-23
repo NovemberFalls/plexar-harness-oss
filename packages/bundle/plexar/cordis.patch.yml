@@ -6,7 +6,7 @@
 #
 # Env:
 #   PLEXAR_HARNESS_KEY  bearer key minted by the rig (required off-loopback)
-#   PLEXAR_RIG_URL      rig base, default http://192.168.2.228:8760
+#   PLEXAR_RIG_URL      rig base, default https://plexar-llm.boord-its.com
 #   PLEXAR_MODEL        served_model_name, default qwen3.8-27b
 
 # ---- model route: the rig, via the OpenAI-compatible adapter --------------
@@ -17,7 +17,7 @@
         displayName: Plexar Rig
         apiKeyEnv: PLEXAR_HARNESS_KEY
         api: openai-completions
-        baseURL: !!js (process.env.PLEXAR_RIG_URL ?? 'http://192.168.2.228:8760') + '/v1'
+        baseURL: !!js (process.env.PLEXAR_RIG_URL ?? 'https://plexar-llm.boord-its.com') + '/v1'
         retryPolicy:
           mode: normal
           maxRetries: 2
