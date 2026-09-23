@@ -46,13 +46,14 @@ mount. Measured faster than Claude Code and Codex on the same tasks: local rig, 
 | `packages/bundle/plexar/studio/plexar_harness_client.py` | The client Studio vendors (`HarnessRuntime`); also the live smoke test |
 | `packages/bundle/plexar/cli/` | `plexar-harness` terminal client (ACP over `plexar-acp`), launchers, knight banner; reference `docs/plexar/08-cli.md` |
 | `packages/bundle/plexar/studio/check_api_drift.py` | Drift gate; fingerprint `6531d90f466fa00c` |
-| `packages/bundle/plexar/skills/` | Ten `orch-*` skills as `<name>/SKILL.md`, plus room for new ones |
+| `packages/bundle/plexar/skills/` | Seven `orch-*` skills as `<name>/SKILL.md` (mega, adversarial and clean cut 2026-09-23 per `plexar-coord/SKILLS-VALUE-REVIEW.md`) |
 | `packages/client/ui-brand-plexar/` | Sidebar brand plugin for the Web UI |
 | `docs/plexar/00-README.md` | Doc index and reading order |
 | `docs/plexar/01-surfaces.md` … `docs/plexar/05-persistence-ops-and-quality.md` | Digest of upstream: surfaces, kernel, tools, config, persistence |
 | `docs/plexar/06-plexar-integration-and-gaps.md` | Capability matrix and gap list |
 | `docs/plexar/07-studio-api-contract.md` | **The Studio contract (v2).** Binding |
 | `docs/plexar/08-cli.md` | The `plexar-harness` terminal client reference |
+| `docs/plexar/09-session-export.md` | `plexar-harness export`: session transcripts for `plexar slice` |
 | `C:\Code\Personal\plexar-framework\HANDOFF-plexar-harness.md` | Framework-team handoff (predates v2; this file supersedes it) |
 
 ## Profiles (`%USERPROFILE%\.dsh\profiles\`)

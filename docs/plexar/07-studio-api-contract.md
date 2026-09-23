@@ -69,7 +69,7 @@ Claude Code and Codex sessions.
 | Close, stop, new runtime, list | Stopped session listed |
 | Resume, ask about the earlier turn | Answer `ZEBRA-42`: memory survived the restart |
 | Long prompt, cancel after 6 seconds | `stopReason` `cancelled` |
-| Skills catalog | All ten `orch-*` skills visible to the model |
+| Skills catalog | All seven `orch-*` skills in `packages/bundle/plexar/skills/` visible to the model |
 | `DSH_PERMISSION_MODE=read-only`, ask for a file write | One approval prompt; answered `allow-once`; file written |
 
 ## Approvals
