@@ -1,94 +1,95 @@
-"""Fail when upstream's SDK wire drifts from the Studio contract.
+"""Fail when upstream's ACP surface drifts from the Studio contract (v2).
 
 Run after every `git merge upstream/master` (and in CI):
 
     python packages/bundle/plexar/studio/check_api_drift.py
 
 Compares three things that must agree:
-  1. upstream `packages/sdk/protocol/src/types.ts` (the source of truth),
-  2. this directory's `plexar_harness_client.py` (REQUESTS / NOTIFICATIONS),
-  3. `docs/plexar/07-studio-api-contract.md` (the pinned fingerprint line).
+  1. upstream `packages/acp/acp` (handlers, config option ids, permission option ids,
+     pinned `@agentclientprotocol/sdk` version) — the source of truth,
+  2. `plexar_harness_client.py` (REQUESTS, CONFIG_OPTIONS, the permission ids it answers),
+  3. `docs/plexar/07-studio-api-contract.md` (the pinned fingerprint line, every method named).
 Exit 0 = in sync. Exit 1 = drift; the output names what moved.
 """
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
-TYPES = ROOT / "packages/sdk/protocol/src/types.ts"
+ACP = ROOT / "packages/acp/acp"
 CONTRACT = ROOT / "docs/plexar/07-studio-api-contract.md"
 sys.path.insert(0, str(Path(__file__).parent))
 import plexar_harness_client as client  # noqa: E402
 
-PINNED_INTERFACES = (
-    "InitializeParams", "InitializeResult", "SessionPromptParams", "SessionPromptResult",
-    "SdkEncodedImageBlock", "SessionEventNotification", "SessionStatusNotification",
-    "SubagentStartedNotification", "SubagentFinishedNotification",
-    "HarnessSdkNotificationMap", "HarnessSdkRequestMap",
-)
+# ACP handler name -> wire method the client sends for it.
+HANDLER_TO_METHOD = {
+    "initialize": "initialize", "newSession": "session/new", "listSessions": "session/list",
+    "resumeSession": "session/resume", "prompt": "session/prompt",
+    "setSessionConfigOption": "session/set_config_option", "closeSession": "session/close",
+}
+PERMISSION_IDS = ("allow-once", "reject-once")
 
 
-def interface_body(src: str, name: str) -> str | None:
-    m = re.search(r"export (?:interface|type) %s\b[^{=]*[{=]" % re.escape(name), src)
-    if not m:
-        return None
-    if src[m.end() - 1] == "=":
-        return src[m.end(): src.index("\n", m.end())].strip()
-    depth, i = 1, m.end()
-    while depth and i < len(src):
-        depth += {"{": 1, "}": -1}.get(src[i], 0)
-        i += 1
-    body = src[m.end(): i - 1]
-    body = re.sub(r"/\*.*?\*/|//[^\n]*", "", body, flags=re.S)  # comments are not wire
-    return " ".join(body.split())
+def surface() -> dict:
+    index = (ACP / "src/index.ts").read_text(encoding="utf8")
+    model = (ACP / "src/model-control.ts").read_text(encoding="utf8")
+    pkg = json.loads((ACP / "package.json").read_text(encoding="utf8"))
+    return {
+        "handlers": sorted(set(re.findall(r"^\s{4}async (\w+)\(", index, re.M))),
+        "config_ids": sorted(re.findall(r"const \w+_CONFIG_ID = '([\w-]+)'", model)),
+        "permission_ids": sorted(set(re.findall(r"optionId: '([\w-]+)'", index))),
+        "acp_sdk": pkg.get("dependencies", {}).get("@agentclientprotocol/sdk"),
+    }
 
 
-def map_keys(body: str) -> tuple[str, ...]:
-    return tuple(re.findall(r"'([^']+)'\s*:", body))
-
-
-def fingerprint(src: str) -> str:
-    parts = [f"{n}={interface_body(src, n)}" for n in PINNED_INTERFACES]
-    return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]
+def fingerprint(s: dict) -> str:
+    return hashlib.sha256(json.dumps(s, sort_keys=True).encode()).hexdigest()[:16]
 
 
 def main() -> int:
-    src = TYPES.read_text(encoding="utf8")
+    s = surface()
     fail = []
-    missing = [n for n in PINNED_INTERFACES if interface_body(src, n) is None]
-    if missing:
-        fail.append(f"upstream no longer declares: {missing}")
-    req = map_keys(interface_body(src, "HarnessSdkRequestMap") or "")
-    note = map_keys(interface_body(src, "HarnessSdkNotificationMap") or "")
-    if req != client.REQUESTS:
-        fail.append(f"requests: upstream {req} != client {client.REQUESTS}")
-    if note != client.NOTIFICATIONS:
-        fail.append(f"notifications: upstream {note} != client {client.NOTIFICATIONS}")
-    fp = fingerprint(src)
+    expected_handlers = sorted(HANDLER_TO_METHOD)
+    if s["handlers"] != expected_handlers:
+        fail.append(f"ACP handlers moved: upstream {s['handlers']} != pinned {expected_handlers}")
+    methods = tuple(HANDLER_TO_METHOD[h] for h in HANDLER_TO_METHOD)
+    if set(client.REQUESTS) != set(methods):
+        fail.append(f"client REQUESTS {client.REQUESTS} != pinned {methods}")
+    if tuple(sorted(client.CONFIG_OPTIONS)) != tuple(s["config_ids"]):
+        fail.append(f"config options: upstream {s['config_ids']} != client {client.CONFIG_OPTIONS}")
+    if tuple(s["permission_ids"]) != tuple(sorted(PERMISSION_IDS)):
+        fail.append(f"permission option ids: upstream {s['permission_ids']} != pinned {PERMISSION_IDS}")
+    src = Path(client.__file__).read_text(encoding="utf8")
+    for pid in PERMISSION_IDS:
+        if f'"{pid}"' not in src:
+            fail.append(f"client never answers with {pid!r}")
+    fp = fingerprint(s)
     doc = CONTRACT.read_text(encoding="utf8") if CONTRACT.exists() else ""
     pinned = re.search(r"Wire fingerprint: `([0-9a-f]{16})`", doc)
     if not pinned:
         fail.append("contract doc has no 'Wire fingerprint: `...`' line")
     elif pinned.group(1) != fp:
-        fail.append(f"wire fingerprint moved: contract {pinned.group(1)} != upstream {fp}; "
-                    "re-read types.ts, update the contract + client, then re-pin")
-    for m in client.REQUESTS + client.NOTIFICATIONS:
+        fail.append(f"wire fingerprint moved: contract {pinned.group(1)} != upstream {fp} ({s}); "
+                    "re-read packages/acp/acp, update the client + contract, then re-pin")
+    names = client.REQUESTS + client.CLIENT_NOTIFICATIONS + client.SERVER_NOTIFICATIONS + client.SERVER_REQUESTS
+    for m in names:
         if f"`{m}`" not in doc:
             fail.append(f"contract doc never names `{m}`")
     if fail:
-        print("API DRIFT (contract v%s):" % client.CONTRACT_VERSION)
+        print(f"API DRIFT (contract v{client.CONTRACT_VERSION}):")
         for f in fail:
             print("  -", f)
         return 1
-    print(f"in sync: contract v{client.CONTRACT_VERSION}, {len(req)} requests, {len(note)} notifications, fingerprint {fp}")
+    print(f"in sync: contract v{client.CONTRACT_VERSION}, {len(client.REQUESTS)} requests, ACP sdk {s['acp_sdk']}, fingerprint {fp}")
     return 0
 
 
 if __name__ == "__main__":
     if "--print-fingerprint" in sys.argv:
-        print(fingerprint(TYPES.read_text(encoding="utf8")))
+        print(fingerprint(surface()))
         sys.exit(0)
     sys.exit(main())

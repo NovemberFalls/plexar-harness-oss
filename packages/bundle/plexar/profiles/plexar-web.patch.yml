@@ -1,0 +1,12 @@
+# Profile layer for plexar-web (base + web-app + @plexar/dsh-plexar + brand).
+# The Plexar bundle assumes no DeepSeek account service; two Web rows hard-inject it.
+- id: account-controller
+  disabled: true
+- id: ui-settings-account
+  disabled: true
+# Plexar brand in the sidebar slots (the official occupant is build-gated off).
+- id: ui-brand-official
+  disabled: true
+- insert:
+    - id: ui-brand-plexar
+      name: '@plexar/dsh-client-ui-brand'

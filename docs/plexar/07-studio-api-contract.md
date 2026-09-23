@@ -1,102 +1,111 @@
-# 07 — Studio API contract (v1)
+# 07 — Studio API contract (v2)
 
 The pinned wire between Plexar Studio (`C:\Code\Personal\claude-cockpit`) and the Plexar Harness.
-Everything here was observed on a live turn against the rig on 2026-09-22, not inferred.
+Every behavior below was observed against the live rig on 2026-09-22.
 
-Wire fingerprint: `dce1b9b80504dadf`
+Wire fingerprint: `6531d90f466fa00c`
 
-The fingerprint is a hash of every upstream protocol type below. `check_api_drift.py` recomputes it.
-If it moves, the upstream wire changed: re-read the types, update this doc and the client, then re-pin.
+The fingerprint hashes the upstream ACP surface: its request handlers, config option ids, permission
+option ids and the pinned `@agentclientprotocol/sdk` version. `check_api_drift.py` recomputes it. If it
+moves, the upstream wire changed: re-read `packages/acp/acp/src`, update this doc and the client, then re-pin.
+
+**v2 replaces v1.** v1 spoke the SDK JSON-RPC surface, which cannot list, resume, cancel or close a session.
+v2 speaks ACP to the `plexar-acp` profile, which can, so Studio houses harness sessions the way it houses
+Claude Code and Codex sessions.
 
 ## Files
 
 | File | Role |
 |---|---|
-| `packages/bundle/plexar/studio/plexar_harness_client.py` | Reference client. Stdlib only. Studio vendors it as-is. |
+| `packages/bundle/plexar/studio/plexar_harness_client.py` | The client Studio vendors. Stdlib only. `HarnessRuntime` is the whole API. |
 | `packages/bundle/plexar/studio/check_api_drift.py` | Drift gate. Exit 0 in sync, 1 on drift. |
-| `packages/sdk/protocol/src/types.ts` | Upstream source of truth for every shape below. |
-| `packages/sdk/server/src/server.ts` | Upstream dispatcher. |
-| `docs/plexar/01-surfaces.md` | Full surface inventory this contract narrows. |
+| `packages/bundle/plexar/profiles/install.ps1` | Creates or refreshes all four Plexar profiles. |
+| `packages/bundle/plexar/profiles/plexar-acp.patch.yml` | Points the `acp` row at the `plexar` route. |
+| `packages/acp/acp/src/index.ts` | Upstream ACP server: the source of truth. |
+| `packages/acp/acp/README.md` | Upstream ACP reference. |
 
 ## Process model
 
-- **One runtime process hosts many sessions.** Studio starts one per workspace, not one per chat.
-- **Launch:** `node --import <tsx loader> apps/cli/src/bin.ts --profile plexar-sdk`, with `cwd` set to the workspace and `TSX_TSCONFIG_PATH` pointing at the harness `tsconfig.json`. The client's `command()` builds this.
-- **Profile `plexar-sdk`** = `@deepseek-ai/dsh-base` + `@deepseek-ai/dsh-sdk-app` + `@plexar/dsh-plexar`. It lives in `%USERPROFILE%\.dsh\profiles\plexar-sdk`.
-- **Env:** `PLEXAR_HARNESS_KEY` is required. `PLEXAR_RIG_URL` and `PLEXAR_MODEL` are optional overrides.
-- **Framing:** newline-delimited JSON-RPC 2.0. Stdout carries only frames. Stderr carries diagnostics and is never parsed.
-- **Shutdown:** send `shutdown`, then close stdin. Stdin EOF alone is also a bounded, successful shutdown.
+- **One runtime per workspace.** `HarnessRuntime(workspace).start()` spawns `plexar-acp` with `cwd` = the workspace.
+- **Sessions outlive the runtime.** `stop()` ends the process; every session stays on disk and a later runtime resumes it.
+- **Env:** `PLEXAR_HARNESS_KEY` is required. `PLEXAR_MODEL`, `PLEXAR_RIG_URL` and `DSH_PERMISSION_MODE` are optional.
+- **Framing:** newline-delimited JSON-RPC 2.0 on stdio. Stdout is frames only; stderr is diagnostics.
+- **Storage:** `%USERPROFILE%\.dsh\sessions\<encoded cwd>\<sessionId>\session.v4.jsonl.zstd`, an append-only compressed log.
 
-## Requests (Studio → harness)
+## Studio lifecycle ↔ client ↔ wire
 
-| Method | Params | Result | Notes |
-|---|---|---|---|
-| `initialize` | `cwd`, `provider`, `model`, optional `reasoningEffort`, `maxTokens` | `serverInfo { name, version }` | Must complete before any prompt. Use `provider: "plexar"`, `model: "qwen3.8-27b"`. |
-| `session/prompt` | `sessionId`, `contentBlocks[]` | `messageId` | Returns on enqueue, not on completion. An unknown `sessionId` creates the session. |
-| `shutdown` | none | `{}` | Idempotent. Disposes every session in the process. |
-
-Content blocks are upstream `ContentBlock` values (`{type:"text", text}`) or inline images `{type:"image", data, mimeType}` with PNG, JPEG, WebP or GIF.
-
-## Notifications (harness → Studio)
-
-| Method | Payload | Meaning |
+| Studio action | Client call | Wire |
 |---|---|---|
-| `session.status` | `sessionId`, `status` = `running` or `idle` | Turn lifecycle. A turn is done at `running` → `idle`. |
-| `session.event` | `sessionId`, `event` | One durable session-log event, as it is recorded. |
-| `subagent.started` | `parentSessionId`, `childSessionId` | An in-process child session began. |
-| `subagent.finished` | `provider`, `agentId`, `parentSessionId`, `childSessionId`, `status` (`ok`/`error`), `stopReason`, `lastAssistantMessage?` | Local child finished. |
+| Start harness for a workspace | `start()` | spawn, then `initialize` (protocol version 1) |
+| New chat | `new_session()` | `session/new` → `sessionId`, `configOptions` |
+| Session list | `list_sessions()` | `session/list`, newest first, filtered to the workspace, paged by `cursor` |
+| Reopen a chat | `resume_session(id)` | `session/resume` → `configOptions`; history restored, not replayed |
+| Send a message | `prompt(id, text)` or `prompt_async(...)` | `session/prompt` → `stopReason` |
+| Stop generating | `cancel(id)` | `session/cancel` notification; the prompt returns `cancelled` |
+| Pick model | `set_model(id, model)` | `session/set_config_option` with `configId` `model` |
+| Pick effort | `set_effort(id, "off"\|"high")` | `session/set_config_option` with `configId` `reasoning_effort` |
+| Close a chat | `close_session(id)` | `session/close`; it stays resumable |
+| Tool approval | `on_permission` callback | agent → client `session/request_permission`; answer `allow-once` or `reject-once` |
+| Stop harness | `stop()` | close stdin; bounded shutdown flushes every session |
 
-**Every notification is process-wide.** Studio must filter by `sessionId`; the client's `run_turn` does.
+### Streamed output
 
-### `session.event` types seen on one turn
+`session/update` notifications arrive for every session in the runtime; filter by `session_id`.
+`Update.kind` is the ACP `sessionUpdate` value. Kinds, with whether a live run has shown them:
 
-`turn/start`, `step/start`, `system/message`, `user/message`, `request/header`, `request/context`,
-`agent/inbox/spliced`, `approval/policy`, `permission/preset`, `sandbox/mode`, `session/title`,
-`assistant/message`, `step/end`, `turn/end`. Tool-using turns add `tool/call` and `tool/result`.
-
-Every event is `{ type, seq, time, data }`. The ones Studio renders:
-
-| Event | Where the payload is |
+| Kind | Carries |
 |---|---|
-| `assistant/message` | `data.message.content[]` — blocks of `type` `reasoning` (the model's thinking) and `text` (the answer). `data.usage` has `inputTokens`, `outputTokens`, `totalTokens`. `data.message.source` names provider and model. |
-| `turn/end` | `data.reason.kind` — `completed` is success. Anything else is a failed or aborted turn. |
-| `tool/call`, `tool/result` | Tool name, arguments and output for the tool cards. |
+| `agent_message_chunk` | Answer text, `content.text`. `text_of()` joins them. Observed. |
+| `agent_thought_chunk` | Reasoning text. Documented upstream; not yet observed (tests ran at effort `off`). |
+| `tool_call`, `tool_call_update` | Tool name, arguments, status and output for tool cards. Observed. |
+| `usage_update` | Context usage. Observed. |
+| `config_option_update` | Model or effort changed. Documented upstream; not yet observed. |
 
-**Success is `turn/end` with reason `completed`.** A status flip to `idle` only says the turn stopped.
+## Measured on 2026-09-22
 
-## Measured on the live turn
-
-| Measure | Value |
+| Scenario | Result |
 |---|---|
-| Notifications for a one-line reply | 18 |
-| Input tokens, first turn | 7,751 |
-| Output tokens | 40 |
-| Answer | `PLEXAR_OK`, reason `completed` |
+| New session, effort off, one-line prompt | `end_turn`, answer `PLEXAR_OK` |
+| Close, stop, new runtime, list | Stopped session listed |
+| Resume, ask about the earlier turn | Answer `ZEBRA-42`: memory survived the restart |
+| Long prompt, cancel after 6 seconds | `stopReason` `cancelled` |
+| Skills catalog | All ten `orch-*` skills visible to the model |
+| `DSH_PERMISSION_MODE=read-only`, ask for a file write | One approval prompt; answered `allow-once`; file written |
+
+## Approvals
+
+Approval prompts reach Studio only when the sandbox needs to escalate. Under the default
+`workspace-write`, in-workspace edits and commands run without asking, and a `git push --dry-run`
+ran unprompted in testing. Under `read-only` every write asks. Studio chooses the mode per runtime
+through `DSH_PERMISSION_MODE`. The client's default answer is `reject-once`, so a Studio that has not
+wired a prompt fails closed.
 
 ## What Studio must build
 
-1. **A third session kind, `plexar-harness`,** beside `claude-code` and `codex`. It is not a PTY: no ConPTY, no replay polling, no transcript scraping.
-2. **One runtime per workspace,** kept alive across chats; Studio's existing port-holder and hung-sidecar lessons apply to this child process too.
-3. **Session scoping** by `sessionId`, because notifications are process-wide.
-4. **Event rendering** from `session.event`: reasoning, answer text, tool cards, usage.
-5. **Its own session list.** The SDK has no list, resume or close call; sessions live until the process exits.
+1. **A third session kind, `plexar-harness`,** beside `claude-code` and `codex`. It is not a PTY.
+2. **One `HarnessRuntime` per open workspace,** started on first use and stopped on workspace close.
+3. **The session list from `list_sessions()`,** merged with Studio's own labels (see below).
+4. **Rendering from `session/update`:** thought, answer, tool cards, usage.
+5. **An approval dialog** behind `on_permission`, plus a mode picker for `DSH_PERMISSION_MODE`.
+6. **Model and effort pickers** fed from each session's `configOptions`.
 
-## Cannot / does not (v1)
+## Cannot / does not (v2)
 
-- **No approval channel.** Nothing on this wire asks Studio to approve a tool call. Prompts that need approval are decided by the profile's sandbox policy. This is gap G3 in `docs/plexar/06-plexar-integration-and-gaps.md`.
-- **No cancel.** There is no per-prompt cancel or per-session close; `shutdown` stops everything.
-- **No resume across restarts.** A new process starts with no live sessions.
-- **No streaming tokens.** Text arrives per committed message, not per token.
+- **No titles or rename on this wire.** List rows carry only `sessionId` and `cwd`. The harness stores titles in the session log, but ACP exposes none. Studio keeps its own label per `sessionId` until a Plexar plugin adds it.
+- **Live sessions are not listed.** `session/list` returns persisted, inactive sessions. Studio already knows which sessions its runtime has open.
+- **No delete, fork, or load.** Upstream rejects them.
+- **One prompt in flight per session.** Queue in Studio, or cancel first.
+- **No slash commands over ACP.** `/compact` and `/goal` exist in the Web UI only. Skills are reached by asking the model, which loads them through its `skill` tool.
 
 ## Keeping it current
 
 1. After every `git merge upstream/master`, run `python packages/bundle/plexar/studio/check_api_drift.py`.
-2. On drift, the output names what moved: a request, a notification, or the fingerprint.
-3. Update the client and this doc together, bump `CONTRACT_VERSION` if Studio must change, and re-pin with `--print-fingerprint`.
-4. Re-run the live smoke: `python packages/bundle/plexar/studio/plexar_harness_client.py <workspace>`.
+2. On drift the output names what moved: a handler, a config option, a permission id, the ACP SDK version, or the fingerprint.
+3. Update the client and this doc together, bump `CONTRACT_VERSION` if Studio must change, re-pin with `--print-fingerprint`.
+4. Re-run the smoke: `python packages/bundle/plexar/studio/plexar_harness_client.py <workspace>`.
 
 ## Plexar notes
 
-- The rig route is set in the bundle, so Studio never sends a key or URL over this wire.
-- Studio needs no Node knowledge beyond the launch command; the client owns framing.
-- If Studio later needs resume or approvals over the wire, ACP (`docs/plexar/01-surfaces.md` section 4) has them; that would be contract v2.
+- The rig route, key and model come from the bundle and profile; Studio never sends credentials over this wire.
+- Effort levels `off` and `high` map to vLLM's Qwen `enable_thinking` switch through `thinkingFormat: qwen-chat-template`.
+- The orch skills ship in `packages/bundle/plexar/skills/`; new in-house skills go there as `<name>/SKILL.md`.

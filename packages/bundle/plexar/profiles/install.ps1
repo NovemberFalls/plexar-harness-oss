@@ -1,0 +1,19 @@
+# Creates or refreshes every Plexar profile under $env:USERPROFILE\.dsh\profiles.
+# Idempotent: existing profiles keep their sessions; bundles are re-linked and patches overwritten.
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path "$PSScriptRoot\..\..\..\..").Path
+$bundle = ("$root\packages\bundle\plexar").Replace('\', '/')
+$brand = ("$root\packages\client\ui-brand-plexar").Replace('\', '/')
+$env:TSX_TSCONFIG_PATH = "$root\tsconfig.json"
+$loader = ([Uri]"$root\node_modules\tsx\dist\esm\index.mjs").AbsoluteUri
+function Invoke-Dsh { & node --import $loader "$root\apps\cli\src\bin.ts" @args }
+$profiles = [ordered]@{ 'plexar' = 'headless'; 'plexar-web' = 'web'; 'plexar-sdk' = 'sdk'; 'plexar-acp' = 'acp' }
+foreach ($p in $profiles.Keys) {
+  $dir = "$env:USERPROFILE\.dsh\profiles\$p"
+  if (-not (Test-Path $dir)) { Invoke-Dsh --profile $p --from-default-profile $profiles[$p] --dump-default-config | Out-Null }
+  Invoke-Dsh plugin --profile $p add "link:$bundle" | Out-Null
+  if ($p -eq 'plexar-web') { Invoke-Dsh plugin --profile $p add "link:$brand" | Out-Null }
+  $patch = "$PSScriptRoot\$p.patch.yml"
+  if (Test-Path $patch) { Copy-Item $patch "$dir\cordis.patch.yml" -Force }
+  Write-Host "profile $p ready"
+}

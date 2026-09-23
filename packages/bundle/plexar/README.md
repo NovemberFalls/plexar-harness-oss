@@ -54,8 +54,19 @@ skills, plan mode, compaction, subagents, MCP, web fetch.
   Stored in Len's Windows user env; new shells pick it up, existing ones need a restart.
 - **WireGuard.** The work VPN hijacks `192.168.2.0/24`; if the rig times out, drop the tunnel.
 
-## Studio (SDK over stdio)
+## Studio (ACP over stdio, contract v2)
 
-Profile `plexar-sdk` = base + sdk-app + this bundle. Contract: `docs/plexar/07-studio-api-contract.md`.
-Reference client: `studio/plexar_harness_client.py`. After every upstream merge run
-`python packages/bundle/plexar/studio/check_api_drift.py`; exit 1 means the wire moved.
+Profile `plexar-acp` = base + acp-app + this bundle, plus `profiles/plexar-acp.patch.yml`.
+Create or refresh all four profiles with `powershell -File packages/bundle/plexar/profiles/install.ps1`.
+Contract: `docs/plexar/07-studio-api-contract.md`. Client Studio vendors: `studio/plexar_harness_client.py`
+(start, stop, list, resume, prompt, cancel, close, model, effort, approvals). After every upstream merge
+run `python packages/bundle/plexar/studio/check_api_drift.py`; exit 1 means the wire moved.
+
+## Skills
+
+`skills/<name>/SKILL.md` bundles mount through the `skill-filesystem` `customSkillDirs` row. The ten
+`orch-*` skills are ported from Claude Code with a harness tool map on top; build new ones here.
+
+## Effort
+
+Qwen declares `off` and `high`, sent as vLLM's `enable_thinking` via `thinkingFormat: qwen-chat-template`.
