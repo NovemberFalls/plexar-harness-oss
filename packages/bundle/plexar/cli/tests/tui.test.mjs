@@ -79,6 +79,20 @@ dispatchKey('', { name: 'return' });
 await trust;
 check('non-permission select uses ?', emulate(out, 60).join('\n').includes(' ? Trust this folder?'));
 
+// Long input wraps inside a growing box instead of scrolling sideways.
+out = '';
+const long = 'This is a test to see where the formatting is going for a second line to see how this is managed ok';
+const grow = composer.read();
+for (const ch of long) dispatchKey(ch, { name: ch });
+const grown = emulate(out, 60);
+const boxRows = grown.filter((l) => l.startsWith('│'));
+check('box grows to fit long input', boxRows.length >= 2 && grown.filter((l) => l.includes('╭')).length === 1, grown.join('\n'));
+check('box shows every character', boxRows.map((l) => l.slice(4, -1).trimEnd()).join('') === long, boxRows.join('\n'));
+dispatchKey('', { name: 'return' });
+await grow;
+const echoed = emulate(out, 60).filter((l) => l.startsWith('›') || l.startsWith('  '));
+check('echo wraps indented under the chevron', echoed.length >= 2 && echoed.every((l) => l.length <= 60) && echoed[1].startsWith('  '), emulate(out, 60).join('\n'));
+
 const { Renderer } = await import(`${cli}render.mjs`);
 let rendered = '';
 const renderer = new Renderer({ out: { write: (s) => { rendered += s; } }, columns: () => 50 });
@@ -87,6 +101,13 @@ renderer.endTurn('end_turn', 1000);
 const plain = rendered.replace(/\x1b\[[0-9;]*m/g, '').split('\n');
 check('answer rows fit 50 columns', plain.every((l) => l.length <= 50), plain.join('\n'));
 check('answer starts under a bullet and continues indented', plain[0].startsWith('● ') && plain[1].startsWith('  ') && !plain[1].startsWith('   '), plain.join('\n'));
+
+const { spawnSync } = await import('node:child_process');
+const { fileURLToPath } = await import('node:url');
+const env = { ...process.env };
+delete env.PLEXAR_HARNESS_KEY;
+const noKey = spawnSync(process.execPath, [fileURLToPath(`${cli}plexar-harness.mjs`), '-p', 'hi'], { env, encoding: 'utf8' });
+check('no key: exits 1 with request instructions', noKey.status === 1 && noKey.stdout.includes('No Plexar key found') && noKey.stdout.includes('PLEXAR_HARNESS_KEY'), `${noKey.status} ${noKey.stdout}`);
 
 console.log(fails.length ? `GATE FAIL ${fails.length}` : 'GATE PASS');
 process.exit(fails.length ? 1 : 0);

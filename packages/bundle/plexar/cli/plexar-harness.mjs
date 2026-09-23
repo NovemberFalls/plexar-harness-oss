@@ -18,7 +18,7 @@ import { Composer } from './tui/composer.mjs';
 import { pushKeys, startKeys, stopKeys } from './tui/keys.mjs';
 import { select } from './tui/select.mjs';
 import { Screen, Spinner } from './tui/spinner.mjs';
-import { PALETTE, dim as tdim, fg } from './tui/term.mjs';
+import { PALETTE, bold, dim as tdim, fg, gradient } from './tui/term.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const EFFORTS = { off: 'off', high: 'high', default: '' };
@@ -589,11 +589,35 @@ function runExport(argv) {
 
 if (process.argv[2] === 'export') runExport(process.argv.slice(3));
 
+/** Explain how to get and install a Plexar key; printed instead of starting when none is set. */
+function noKeyMessage() {
+  const save = process.platform === 'win32'
+    ? 'setx PLEXAR_HARNESS_KEY "<your key>"'
+    : 'echo \'export PLEXAR_HARNESS_KEY="<your key>"\' >> ~/.bashrc';
+  return [
+    '',
+    ` ${bold(gradient('No Plexar key found'))}`,
+    '',
+    ' Plexar Harness runs on the Plexar rig, and the rig only answers requests that carry a key issued to you.',
+    ' Please request a key:',
+    '',
+    `   1. Ask your Plexar admin for a Plexar Harness key. Each person gets their own (plexar-llm dashboard, Keys).`,
+    `   2. Save it for your user:  ${fg(PALETTE.orange, save)}`,
+    '   3. Open a new terminal and run plexar-harness again.',
+    '',
+    tdim(' Keys are never typed into a session or sent anywhere except the rig.'),
+    '',
+  ].join('\n');
+}
+
 try {
   const args = parseCli();
   if (args.help) process.stdout.write(HELP);
   else if (args.version) process.stdout.write(`${VERSION}\n`);
-  else await new App(args).run();
+  else if (!process.env.PLEXAR_HARNESS_KEY) {
+    process.stdout.write(`${noKeyMessage()}\n`);
+    process.exitCode = 1;
+  } else await new App(args).run();
 } catch (error) {
   process.stderr.write(style.red(`plexar-harness: ${error.message}\n`));
   process.exit(1);

@@ -19,7 +19,7 @@ Source: `packages/bundle/plexar/cli/`. Plain Node ESM with no dependencies and n
 1. Install the profiles and put the launcher on your PATH: `powershell -File packages/bundle/plexar/profiles/install.ps1`. The script is idempotent. It adds `packages/bundle/plexar/cli` to the user `Path` once.
 2. Open a new terminal, then run `plexar-harness` in any folder. The command is not `plexar`, because that name belongs to the Plexar Framework CLI.
 
-Requirements: Node `^22.19 || >=24`, `pnpm install` done in the checkout, and `PLEXAR_HARNESS_KEY` set (see `CONTINUATION.md`, "Rig and key").
+Requirements: Node `^22.19 || >=24`, `pnpm install` done in the checkout, and `PLEXAR_HARNESS_KEY` set (see `CONTINUATION.md`, "Rig and key"). Without a key the client does not start: it prints "No Plexar key found" with how to request one and save it, and exits 1 (every mode, including `-p`).
 
 ## Usage
 
@@ -55,7 +55,7 @@ On a terminal the client clears the screen, shows an animated `Waking the harnes
 
 When stdin and stdout are both a terminal, the client runs in raw mode. When either is piped, it uses plain line input with the same commands, which is what scripts and tests exercise.
 
-- **Composer:** a framed input box with the placeholder "Ask Plexar to do anything". ←/→, Home/End, Ctrl-A/E and Ctrl-U edit the line; ↑/↓ walk history. Esc clears the line.
+- **Composer:** a framed input box with the placeholder "Ask Plexar to do anything". Long input wraps inside the box, which grows a row at a time; the sent message is echoed wrapped under `›`. ←/→, Home/End, Ctrl-A/E and Ctrl-U edit the line; ↑/↓ walk history. Esc clears the line.
 - **Status line** under the box: `›› <mode> on (shift+tab to cycle) · / for commands · ctrl-c to cancel a turn`.
 - **`/` menu:** typing `/` lists client commands, harness commands (`/compact`, `/goal`, `/permission`, `/feedback`) and the Plexar skills, filtered as you type. ↑/↓ select, Tab completes, Enter runs the selection.
 - **Choices** (folder trust, tool approvals) are arrow-key menus: ↑/↓ move, Enter confirms, a digit picks directly, Esc cancels (an approval then rejects).

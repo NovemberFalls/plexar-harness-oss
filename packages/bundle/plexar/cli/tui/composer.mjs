@@ -11,6 +11,7 @@
  * first row, clears downward, and repaints. Submitting erases the block and echoes the line.
  */
 import { pushKeys } from './keys.mjs';
+import { wrap } from '../render.mjs';
 import { PALETTE, bold, columns, cursor, dim, fg, truncate } from './term.mjs';
 
 const MENU_ROWS = 8;
@@ -51,18 +52,17 @@ export class Composer {
     const border = (s) => fg(PALETTE.gunmetalLight, s);
     const prompt = `${fg(PALETTE.orange, '›')} `;
     const room = inner - 3;
-    let shown = this.line;
-    let caret = this.pos;
-    if (shown.length > room) {
-      const start = Math.max(0, Math.min(this.pos - Math.floor(room / 2), shown.length - room));
-      shown = shown.slice(start, start + room);
-      caret -= start;
-    }
-    const body = this.line ? shown : dim(PLACEHOLDER);
-    const pad = ' '.repeat(Math.max(room - (this.line ? shown.length : PLACEHOLDER.length), 0));
+    // The line wraps inside the box, which grows a row at a time; the caret row is where the cursor rests.
+    const rows = [];
+    for (let i = 0; i < this.line.length; i += room) rows.push(this.line.slice(i, i + room));
+    const caretRow = Math.floor(this.pos / room);
+    while (rows.length <= caretRow) rows.push('');
+    const bodyRows = this.line
+      ? rows.map((row, i) => `${i === 0 ? prompt : '  '}${row}${' '.repeat(room - row.length)}`)
+      : [`${prompt}${dim(PLACEHOLDER)}${' '.repeat(Math.max(room - PLACEHOLDER.length, 0))}`];
     const lines = [
       border(`╭${'─'.repeat(inner)}╮`),
-      `${border('│')} ${prompt}${body}${pad}${border('│')}`,
+      ...bodyRows.map((row) => `${border('│')} ${row}${border('│')}`),
       border(`╰${'─'.repeat(inner)}╯`),
       `  ${this.status()}`,
     ];
@@ -82,7 +82,11 @@ export class Composer {
     }
     // Every row must fit on one screen row: redraw moves the cursor by row count, and a row the
     // terminal wraps shifts every later move by one, leaving the old frame behind.
-    return { lines: lines.map((line) => truncate(line, columns() - 1)), inputRow: 1, caretCol: 4 + caret };
+    return {
+      lines: lines.map((line) => truncate(line, columns() - 1)),
+      inputRow: 1 + caretRow,
+      caretCol: 4 + this.pos - caretRow * room,
+    };
   }
 
   draw() {
@@ -117,7 +121,8 @@ export class Composer {
         this.erase();
         this.active = false;
         if (text.trim() && this.history[this.history.length - 1] !== text) this.history.push(text);
-        this.out.write(`${fg(PALETTE.orange, '›')} ${bold(text)}\n`);
+        const echo = wrap(text, Math.max(columns() - 3, 20)).map((row, i) => `${i === 0 ? fg(PALETTE.orange, '›') : ' '} ${bold(row)}`);
+        this.out.write(`${echo.join('\n')}\n`);
         resolve(text);
       };
       const release = pushKeys((text, key) => this.key(text, key, submit));
