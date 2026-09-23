@@ -111,7 +111,7 @@ mount. Measured faster than Claude Code and Codex on the same tasks: local rig, 
 
 ## Next work, in order
 
-1. **Wire Studio** (`C:\Code\Personal\claude-cockpit`): vendor `plexar_harness_client.py`, add session kind `plexar-harness` beside `claude-code` and `codex`, per `docs/plexar/07-studio-api-contract.md` "What Studio must build". Studio's existing `web/plexar_client.py` is the rig client; do not merge them.
+1. **Wire Studio** (`C:\Code\Personal\plexar-studio`): vendor `plexar_harness_client.py`, add session kind `plexar-harness` beside `claude-code` and `codex`, per `docs/plexar/07-studio-api-contract.md` "What Studio must build". Studio's existing `web/plexar_client.py` is the rig client; do not merge them.
 2. **Titles and rename over ACP:** a small plugin exposing `session-title` so Studio's list shows names and can rename.
 3. **Typed skill commands:** a plugin turning `user-invocable` skills into slash commands, so `/orch-code-anth` works in the Web UI.
 4. **Port the orch skills properly.** They run today through a tool-map header; the ledger and lane logic still assume Claude Code.

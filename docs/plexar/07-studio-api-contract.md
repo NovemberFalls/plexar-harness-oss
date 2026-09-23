@@ -1,6 +1,6 @@
 # 07 — Studio API contract (v2)
 
-The pinned wire between Plexar Studio (`C:\Code\Personal\claude-cockpit`) and the Plexar Harness.
+The pinned wire between Plexar Studio (`C:\Code\Personal\plexar-studio`) and the Plexar Harness.
 Every behavior below was observed against the live rig on 2026-09-22.
 
 Wire fingerprint: `6531d90f466fa00c`
