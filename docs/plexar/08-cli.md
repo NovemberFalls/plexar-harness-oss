@@ -1,32 +1,32 @@
-# `plexar` — the terminal client
+# `plexar-harness` — the terminal client
 
-`plexar` is an interactive terminal client for Plexar Harness, in the style of `claude` and `codex`. It runs the `plexar-acp` profile in the current folder and speaks ACP to it over stdio. That is the same wire and the same sessions that Studio (`07-studio-api-contract.md`) and the Web UI use. A session started in one of them can be resumed in the others.
+`plexar-harness` is an interactive terminal client for Plexar Harness, in the style of `claude` and `codex`. It runs the `plexar-acp` profile in the current folder and speaks ACP to it over stdio. That is the same wire and the same sessions that Studio (`07-studio-api-contract.md`) and the Web UI use. A session started in one of them can be resumed in the others.
 
 Source: `packages/bundle/plexar/cli/`. Plain Node ESM with no dependencies and no build step.
 
 | File | Role |
 |---|---|
-| `plexar.mjs` | Entry point: argument parsing, the input loop, slash commands, permission prompts |
+| `plexar-harness.mjs` | Entry point: argument parsing, the input loop, slash commands, permission prompts |
 | `acp.mjs` | `HarnessRuntime`: spawns the profile and speaks JSON-RPC 2.0, one frame per line, on the child's stdio |
 | `render.mjs` | Draws each `session/update` kind; `style` ANSI helpers |
 | `knight.mjs` | The launch banner |
-| `plexar.cmd`, `plexar` | Launchers for Windows and POSIX shells |
+| `plexar-harness.cmd`, `plexar-harness` | Launchers for Windows and POSIX shells |
 
 ## Install
 
 1. Install the profiles and put the launcher on your PATH: `powershell -File packages/bundle/plexar/profiles/install.ps1`. The script is idempotent. It adds `packages/bundle/plexar/cli` to the user `Path` once.
-2. Open a new terminal, then run `plexar` in any folder.
+2. Open a new terminal, then run `plexar-harness` in any folder. The command is not `plexar`, because that name belongs to the Plexar Framework CLI.
 
 Requirements: Node `^22.19 || >=24`, `pnpm install` done in the checkout, and `PLEXAR_HARNESS_KEY` set (see `CONTINUATION.md`, "Rig and key").
 
 ## Usage
 
 ```
-plexar                      interactive session in the current folder
-plexar "task"               interactive, starting with this prompt
-plexar -p "task"            one turn, print the answer, exit
-plexar -c                   resume the newest session in this folder
-plexar --resume <id>        resume a session by id
+plexar-harness                interactive session in the current folder
+plexar-harness "task"         interactive, starting with this prompt
+plexar-harness -p "task"      one turn, print the answer, exit
+plexar-harness -c             resume the newest session in this folder
+plexar-harness --resume <id>  resume a session by id
 ```
 
 | Flag | Effect |
@@ -59,7 +59,7 @@ Environment: `PLEXAR_HARNESS_ROOT` selects the harness checkout that runs the pr
 
 Keys: Ctrl-C during a turn sends `session/cancel`, and the turn ends with `cancelled`. At the prompt, Ctrl-C clears the line, and a second press within two seconds quits. Lines typed while a turn runs are queued and run in order.
 
-On exit the client prints `resume with: plexar --resume <id>`. Sessions are stored by the harness at `%USERPROFILE%\.dsh\sessions\` and are never deleted by the client.
+On exit the client prints `resume with: plexar-harness --resume <id>`. Sessions are stored by the harness at `%USERPROFILE%\.dsh\sessions\` and are never deleted by the client.
 
 ## What it draws
 

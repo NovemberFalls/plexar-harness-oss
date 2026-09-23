@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * `plexar`: interactive terminal client for Plexar Harness.
+ * `plexar-harness`: interactive terminal client for Plexar Harness.
  * Runs the `plexar-acp` profile in the current folder and speaks ACP to it, so sessions are the same
  * ones Studio and the Web UI list. Reference: docs/plexar/08-cli.md.
  */
@@ -14,13 +14,13 @@ import { Renderer, style } from './render.mjs';
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const EFFORTS = { off: 'off', high: 'high', default: '' };
 
-const HELP = `Usage: plexar [options] [prompt]
+const HELP = `Usage: plexar-harness [options] [prompt]
 
-  plexar                      interactive session in the current folder
-  plexar "task"               interactive, starting with this prompt
-  plexar -p "task"            one turn, print the answer, exit
-  plexar -c                   resume the newest session in this folder
-  plexar --resume <id>        resume a session by id
+  plexar-harness                interactive session in the current folder
+  plexar-harness "task"         interactive, starting with this prompt
+  plexar-harness -p "task"      one turn, print the answer, exit
+  plexar-harness -c             resume the newest session in this folder
+  plexar-harness --resume <id>  resume a session by id
 
 Options:
   -p, --print         run one turn non-interactively and exit
@@ -301,7 +301,7 @@ class App {
   async exit() {
     if (this.closing) return;
     this.rl?.close();
-    process.stdout.write(style.dim(`\nresume with: plexar --resume ${this.sessionId}\n`));
+    process.stdout.write(style.dim(`\nresume with: plexar-harness --resume ${this.sessionId}\n`));
     await this.shutdown();
     process.exit(0);
   }
@@ -320,6 +320,6 @@ try {
   else if (args.version) process.stdout.write(`${VERSION}\n`);
   else await new App(args).run();
 } catch (error) {
-  process.stderr.write(style.red(`plexar: ${error.message}\n`));
+  process.stderr.write(style.red(`plexar-harness: ${error.message}\n`));
   process.exit(1);
 }

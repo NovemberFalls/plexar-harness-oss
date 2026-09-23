@@ -15,7 +15,7 @@
 | [`05-persistence-ops-and-quality.md`](05-persistence-ops-and-quality.md) | Session log format/durability/crash-recovery, storage/settings/credentials on disk, telemetry (what phones home, and that this bundle disables it), token metering, build/test commands, safety notice and license obligations | Both |
 | [`06-plexar-integration-and-gaps.md`](06-plexar-integration-and-gaps.md) | What Plexar has done with the harness: the `plexar` bundle row by row, a capability matrix, the Studio stdio-embedding recipe, the `plexar-chat` document-tooling relationship, rig-lane orchestration headers, and a prioritized gap list | Both |
 | `docs/plexar/07-studio-api-contract.md` | Pinned Studio wire (v1): launch, requests, notifications, event shapes, drift check | Studio team |
-| [`08-cli.md`](08-cli.md) | The `plexar` terminal client: install, flags, commands, rendering, exit codes | Everyone |
+| [`08-cli.md`](08-cli.md) | The `plexar-harness` terminal client: install, flags, commands, rendering, exit codes | Everyone |
 
 Docs `01`–`05` are final and cite only upstream `dsh` files (English-only sources; `.zh.md`/`.i18n.yaml` skipped). Doc `06` is the Plexar-specific synthesis and additionally cites `packages/bundle/plexar/`, `packages/client/ui-brand-plexar/`, and sibling-repo sources (`plexar-vllm`, `plexar-chat`).
 
