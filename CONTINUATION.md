@@ -1,0 +1,126 @@
+# Plexar Harness — continuation (2026-09-22)
+
+Read this first. It is the complete state of the Plexar fork; everything it points to is in this repo.
+
+## Continuation prompt
+
+Paste this to start the next session from `C:\Code\Personal\plexar-harness`:
+
+```
+Continue Plexar Harness. Read CONTINUATION.md, then docs/plexar/07-studio-api-contract.md.
+Verify before building:
+  1. python packages/bundle/plexar/studio/check_api_drift.py            -> "in sync"
+  2. python packages/bundle/plexar/studio/plexar_harness_client.py <any scratch dir>
+                                                                        -> "answer: PLEXAR_OK"
+Then take the top open item under "Next work" in CONTINUATION.md. Our code lives only in
+packages/bundle/plexar/ and packages/client/ui-brand-plexar/ — compose, never carve upstream.
+Commit per node, push to origin plexar, and update CONTINUATION.md before ending.
+```
+
+## What this is
+
+A fork of `deepseek-ai/deepseek-harness` ("dsh", MIT, TypeScript pnpm monorepo on the Cordis plugin
+kernel), composed into a **coding-only harness routed to the Plexar rig**. Everything in dsh is a plugin,
+so "trimming" means mounting a smaller plugin tree. About 70% of upstream's code is surfaces we don't
+mount. Measured faster than Claude Code and Codex on the same tasks: local rig, small prompt.
+
+- GitHub: `NovemberFalls/plexar-harness` (private). Branch `plexar` is ours and the default; `master` mirrors upstream.
+- Remote `upstream` = deepseek. Merge with `git fetch upstream && git merge upstream/master`, then run the drift check.
+
+## Decisions (binding unless revisited)
+
+1. **Compose, don't carve.** New behavior is a plugin or a patch row. Upstream edits are listed below and kept to one line each.
+2. **Studio talks ACP** to the `plexar-acp` profile over stdio (contract v2). The SDK JSON-RPC surface (v1) was dropped: it cannot list, resume, cancel or close sessions.
+3. **Skills are in-house**, in `packages/bundle/plexar/skills/`. `~/.claude` skills are deliberately not loaded.
+4. **plexar-chat owns document code** (`chat/office`: PDF, Excel, HTML). The harness consumes it as an MCP server; never port that Python here.
+5. **Single-tenant.** The harness runs shell and writes files on its host; it is never exposed to strangers.
+6. **One rig key per consumer**, so usage attribution stays honest.
+
+## Where everything is
+
+| Path | What |
+|---|---|
+| `packages/bundle/plexar/cordis.patch.yml` | The bundle: rig route, default model, persona, Qwen effort levels, skills folder, every DeepSeek-cloud row disabled |
+| `packages/bundle/plexar/profiles/install.ps1` | Creates or refreshes all four profiles; idempotent |
+| `packages/bundle/plexar/profiles/*.patch.yml` | Per-profile layers (`plexar-acp`, `plexar-web`) |
+| `packages/bundle/plexar/studio/plexar_harness_client.py` | The client Studio vendors (`HarnessRuntime`); also the live smoke test |
+| `packages/bundle/plexar/studio/check_api_drift.py` | Drift gate; fingerprint `6531d90f466fa00c` |
+| `packages/bundle/plexar/skills/` | Ten `orch-*` skills as `<name>/SKILL.md`, plus room for new ones |
+| `packages/client/ui-brand-plexar/` | Sidebar brand plugin for the Web UI |
+| `docs/plexar/00-README.md` | Doc index and reading order |
+| `docs/plexar/01`–`05` | Digest of upstream: surfaces, kernel, tools, config, persistence |
+| `docs/plexar/06-plexar-integration-and-gaps.md` | Capability matrix and gap list |
+| `docs/plexar/07-studio-api-contract.md` | **The Studio contract (v2).** Binding |
+| `C:\Code\Personal\plexar-framework\HANDOFF-plexar-harness.md` | Framework-team handoff (predates v2; this file supersedes it) |
+
+## Profiles (`%USERPROFILE%\.dsh\profiles\`)
+
+| Profile | Bundles | Use |
+|---|---|---|
+| `plexar` | base + headless + plexar | One-shot tasks: `pnpm dsh --profile plexar "task"`, `--json` for events |
+| `plexar-web` | base + web-app + plexar + brand | Interactive Web UI on `http://127.0.0.1:3080` |
+| `plexar-acp` | base + acp-app + plexar | **Studio.** Sessions over ACP |
+| `plexar-sdk` | base + sdk-app + plexar | v1 surface; kept, not used by Studio |
+
+## Rig and key
+
+- Route `plexar` → `http://192.168.2.228:8760/v1`, model `qwen3.8-27b`. Overrides: `PLEXAR_RIG_URL`, `PLEXAR_MODEL`.
+- Key `PLEXAR_HARNESS_KEY` is set in Len's Windows user environment. Rig key id `key_9dfcca42cccd49db`, label "Plexar Harness", scope guest, models `*`, visible in the plexar-llm key table.
+- The rig owner credential never leaves the rig. Mint keys over `ssh -b 192.168.2.23 len@192.168.2.228` against `127.0.0.1:8760`.
+- The work VPN (WireGuard) hijacks `192.168.2.0/24`; drop it if the rig times out.
+
+## How the basics work
+
+| Need | How |
+|---|---|
+| Sessions | Stored at `%USERPROFILE%\.dsh\sessions\<encoded cwd>\<id>\session.v4.jsonl.zstd` |
+| Resume | ACP `session/resume` (Studio); Web sidebar; headless `--session-id` |
+| Rename | Web sidebar only. Not on ACP: Studio keeps its own labels |
+| Model | ACP `set_config_option` `model`; Web `/model` |
+| Effort | ACP `set_config_option` `reasoning_effort`: `off` or `high` (vLLM `enable_thinking`) |
+| Skills | The model loads them through its `skill` tool; there is no typed `/orch-code-anth` |
+| Approvals | ACP `session/request_permission`; only fires when the sandbox must escalate. `DSH_PERMISSION_MODE=read-only` asks on every write |
+| Slash commands | `/compact`, `/goal`, `/model`, `/feedback`, Web UI only |
+
+## Proven live on 2026-09-22
+
+| Check | Result |
+|---|---|
+| Headless one-shot and tool-driven file write | Pass |
+| Web UI, Plexar-branded, no DeepSeek onboarding | Pass |
+| ACP: new, prompt, effort, list, resume after runtime restart (memory kept), cancel, close | Pass |
+| ACP approval in read-only mode | One prompt, answered, file written |
+| All ten orch skills visible to the model | Pass |
+| Drift check green, fails on a tampered pin | Pass |
+
+## Upstream lines we touch
+
+- `tsconfig.host.json`: one reference to `packages/bundle/plexar`.
+- `tsconfig.client.json`: one reference to `packages/client/ui-brand-plexar`.
+- `pnpm-lock.yaml`: regenerated for the two workspace packages.
+
+## Gotchas
+
+- **Node ≥ 22.19 or 24.** Older Node exits 0 with no output (`import.meta.main`). Node 24.19 is installed.
+- **Source mode from another folder** needs `TSX_TSCONFIG_PATH` and the absolute tsx loader; the client and `install.ps1` do this.
+- **Build:** `pnpm run build` under Node 24, with `DSH_CLIENT_TITLE="Plexar Harness"` for the Web title. A new client package needs `pnpm run build:lib:client` once first, plus its own `tsdown.config.ts`.
+- **Hooks:** lefthook pre-push runs a 3-minute typecheck; pre-commit rejects CRLF and trailing blank lines. We push with `LEFTHOOK=0` after typecheck has passed once on the same tree.
+- **`!!js` in patches is ESM:** no `require`; use plain expressions.
+- **"1 entry did not activate"** from `typert-loader` in source mode is harmless noise.
+- **The Web welcome notice** is still DeepSeek copy in upstream locales; shown once, then acknowledged.
+
+## Next work, in order
+
+1. **Wire Studio** (`C:\Code\Personal\claude-cockpit`): vendor `plexar_harness_client.py`, add session kind `plexar-harness` beside `claude-code` and `codex`, per `docs/plexar/07-studio-api-contract.md` "What Studio must build". Studio's existing `web/plexar_client.py` is the rig client; do not merge them.
+2. **Titles and rename over ACP:** a small plugin exposing `session-title` so Studio's list shows names and can rename.
+3. **Typed skill commands:** a plugin turning `user-invocable` skills into slash commands, so `/orch-code-anth` works in the Web UI.
+4. **Port the orch skills properly.** They run today through a tool-map header; the ledger and lane logic still assume Claude Code.
+5. **MCP server over plexar-chat `chat/office`** for PDF and Office work.
+6. **`plexar` launcher** so the harness runs from any folder like `claude` or `codex`.
+7. **Per-turn `X-Plexar-Orch-*` headers** for rig-lane orchestration (`llm-pi-ai` has static headers only).
+8. **Observe the unverified update kinds** (`agent_thought_chunk` at effort `high`, `config_option_update`) and mark them in the contract.
+
+## Telemetry
+
+Every run today is in `C:\Code\Personal\plexar-telemetry\runs\dispatch-2026-09-22.jsonl` under run ids starting
+`orch-2026-09-22-plexar-harness`, `-harness-`, `-plexar-skills-sdk-sessions`, and `-framework-rename`.

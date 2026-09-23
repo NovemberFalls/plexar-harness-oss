@@ -1,5 +1,7 @@
 # Plexar Harness — documentation
 
+> **Start at `CONTINUATION.md`** in the repo root: full state, decisions, next work and a continuation prompt.
+
 `plexar-harness` is a fork of `deepseek-ai/deepseek-harness` ("dsh") — an all-plugin Cordis agent harness — patched by one small bundle, `packages/bundle/plexar/`, to route model traffic to Plexar's self-hosted vLLM/Qwen rig instead of DeepSeek's cloud, and to embed as a coding agent in Plexar Studio. This directory (`docs/plexar/`) is a from-scratch digest of the upstream harness plus the Plexar-specific integration built on top of it, written for two audiences who have never seen this codebase: the Plexar framework team and the Plexar Studio team.
 
 ## The six documents
