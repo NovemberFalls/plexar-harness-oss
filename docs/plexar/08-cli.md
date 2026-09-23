@@ -30,6 +30,7 @@ plexar-harness -p "task"      one turn, print the answer, exit
 plexar-harness -c             resume the newest session in this folder
 plexar-harness --resume <id>  resume a session by id
 plexar-harness export <id>    print a session as text (09-session-export.md)
+plexar-harness acp            run the ACP profile on stdio for Plexar Studio (07-studio-api-contract.md, "Launch")
 ```
 
 | Flag | Effect |

@@ -84,6 +84,8 @@ const HELP = `Usage: plexar-harness [options] [prompt]
   plexar-harness -p "task"      one turn, print the answer, exit
   plexar-harness -c             resume the newest session in this folder
   plexar-harness --resume <id>  resume a session by id
+  plexar-harness export <id>    print a session as text
+  plexar-harness acp            run the ACP profile on stdio (for Plexar Studio)
 
 Options:
   -p, --print         run one turn non-interactively and exit
@@ -592,6 +594,10 @@ function runExport(argv) {
 }
 
 if (process.argv[2] === 'export') runExport(process.argv.slice(3));
+if (process.argv[2] === 'acp') {
+  const { launchAcp } = await import('./acp-launch.mjs');
+  await launchAcp(process.argv.slice(3));
+}
 
 /** Explain how to get and install a Plexar key; printed instead of starting when none is set. */
 function noKeyMessage() {
@@ -614,7 +620,8 @@ function noKeyMessage() {
   ].join('\n');
 }
 
-try {
+// `acp` hands the process to the ACP profile above; everything below is the interactive client.
+if (process.argv[2] !== 'acp') try {
   const args = parseCli();
   if (args.help) process.stdout.write(HELP);
   else if (args.version) process.stdout.write(`${VERSION}\n`);
