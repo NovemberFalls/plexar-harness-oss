@@ -10,10 +10,6 @@
 - insert:
     - id: ui-brand-plexar
       name: '@plexar/dsh-client-ui-brand'
-# Chat-first: installing, enabling and removing harness plugins stays in the CLI
-# (`dsh plugin ...`); the sidebar Plugins page is not part of the Plexar app.
-- id: ui-plugin-manager
-  disabled: true
 # Chat-first: the harness chooses the agent preset (Standard by default); users
 # never pick toolsets. Hides the hero preset menu and the General-settings row.
 - id: ui-agent-preset
