@@ -10,6 +10,32 @@ export function PlexarBrandMark({ size }: SidebarBrandMarkOwnerProps) {
   )
 }
 
+/** The blank-session headline: the product name in the Plexar orange gradient. */
+export function PlexarHeroHeadline() {
+  return (
+    <span
+      style={{
+        fontWeight: 600,
+        background: 'linear-gradient(90deg, #ff6a00, #ffb066)',
+        WebkitBackgroundClip: 'text',
+        backgroundClip: 'text',
+        color: 'transparent',
+      }}
+    >
+      Plexar Harness
+    </span>
+  )
+}
+
+/** The Plexar mark in the Plexar orange, for the blank-session headline. */
+export function PlexarHeroMark({ size, className }: { size: number; className?: string | undefined }) {
+  return (
+    <span className={className} style={{ color: '#ff8a2a', display: 'inline-flex' }}>
+      <PlexarBrandMark size={size} />
+    </span>
+  )
+}
+
 /** The Plexar name as plain text so it follows the sidebar's own typography. */
 export function PlexarBrandName() {
   return <span style={{ fontWeight: 600, letterSpacing: '0.02em' }}>Plexar Harness</span>
