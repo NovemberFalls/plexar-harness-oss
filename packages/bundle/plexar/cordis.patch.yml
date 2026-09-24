@@ -34,6 +34,12 @@
             reasoningEfforts:
               off:
               high: high
+          # Vision model: accepts images in the prompt (verified on the rig 2026-09-24).
+          - id: gemma-4-26b-fp8
+            name: Gemma 4 26B
+            contextWindow: 131072
+            maxTokens: 16384
+            input: [text, image]
 
 - id: agent-default-model
   config:
