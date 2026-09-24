@@ -19,6 +19,22 @@ A shared tool in this package receives only bytes/text and arguments. Ownership 
 
 Code in `office/` and `tools/` is copied byte-for-byte from `plexar-chat/chat/office/` and `plexar-chat/chat/tools/`, with only the minimum import rewrites (`chat.office` → `plexar_tools.office`, `chat.tools` → `plexar_tools.tools`); relative imports are unchanged. Tool names stay `read_file` / `find_in_file` / `query_sheet` / `convert_document` byte-exact. Chat keeps its own in-tree copy until an MCP server built on this package (tracked separately) passes Chat's existing test suite, and deletes its copy then, so there is one implementation rather than two that drift.
 
+## The MCP server
+
+`python -m plexar_tools.mcp` serves the tools over MCP stdio: newline-delimited JSON-RPC 2.0, protocol version `2025-06-18`, server name `plexar-tools`, methods `initialize`, `notifications/initialized`, `ping`, `tools/list` and `tools/call`. An unknown method returns -32601; a line that is not JSON returns -32700 and the server keeps serving; a missing or malformed `document`/`file` returns -32602. The server keeps no state between calls, writes nothing to disk, exits 0 on stdin EOF, and can be killed at any point.
+
+`tools/list` returns five tools in this order:
+
+- `read_file`, `find_in_file`, `query_sheet` take Chat's description and argument schema verbatim plus a required `document` (`{name, text}`): the text `extract_document` returned at upload. The server runs the window, search or heading pairing on that text exactly as Chat's `App` does after it resolves the file.
+- `convert_document` takes Chat's schema plus a required `file` (`{name, media_type?, data_base64}`) and returns the produced file in `structuredContent.output` (`{name, media_type, data_base64}`); its content reads `Converted to {name}, a {EXT} file, {n} bytes.` and the consumer writes its own attached wording after storing.
+- `extract_document` takes `file` and returns Chat's upload extraction (`_extract_text`, copied into `plexar_tools/_serve/_extract.py`): `extra` holds `text`, `state` (`indexed`, `not_extractable`, `failed`) and `reason`, and the text is cut at `MAX_INDEXED_CHARS_PER_FILE` (200,000 characters).
+
+A `tools/call` result is `{"content": [{"type": "text", "text": content}], "isError": not ok, "structuredContent": {ok, content, detail, extra}}`, the `ToolResult` fields verbatim. `extra.kind` tags the outcome as `ok`, `no_match`, `bound`, `failed` or `not_extractable` without changing `content` or `detail`; argument refusals from the tool modules carry no `kind`.
+
+The server enforces only per-call bounds: `READ_WINDOW` (6,000 characters) per `read_file` call, the find and sheet limits, and the T84 reader bounds. `READ_BUDGET_PER_TURN` counts characters across every call in a turn, so it belongs to the conversation and the consumer enforces it. Because the file id never reaches the server, `read_file`'s substitution notice compares `source` with the document name and its stem only, and `extra.read_span` carries no `file_id`.
+
+The server tests pin every description, the 200,000-character cap and the per-outcome sentences; tell Chat before changing any of them.
+
 ## Running the tests
 
 ```sh
