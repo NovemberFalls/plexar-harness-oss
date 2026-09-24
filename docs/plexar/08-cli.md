@@ -148,7 +148,7 @@ The client is a git checkout, so an update is a new commit on its branch. Every 
 
 `plexar-harness update` refuses a checkout with uncommitted changes to tracked files, then runs `git pull --ff-only`, `pnpm install` and the Plexar bundle build, and prints the old and new commit. It exits 1 if any step fails; the checkout is then at whatever commit the pull reached, and running `update` again repeats the remaining steps.
 
-The desktop app exposes the same steps to the Web client as the `plexarUpdate` Remote (`status`/`apply`/`restart`) instead of the terminal command. `restart()` exits the Host process with code 75; the Tauri shell respawns it and navigates the open window to its new URL, so a desktop update does not lose the window. `restart()` is refused outside the desktop app.
+The desktop and Web app check `origin` when the Host starts and then every `checkIntervalMs` (one hour in the shipped profile) and show a notice above Settings in the sidebar only while an update is available, running, failed, or waiting for a restart. The app exposes the same steps to the Web client as the `plexarUpdate` Remote (`status`/`apply`/`restart`) instead of the terminal command. `restart()` exits the Host process with code 75; the Tauri shell respawns it and navigates the open window to its new URL, so a desktop update does not lose the window. `restart()` is refused outside the desktop app.
 
 ## Tools beyond the base set
 
