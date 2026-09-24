@@ -120,7 +120,7 @@ export const featuresZh: Record<FeaturesLocaleKey, string> = {
 /** English sidebar update notice copy. */
 export const updateEn: Record<UpdateLocaleKey, string> = {
   available: 'Update available',
-  versions: '{current} → {latest}',
+  versions: 'v{current} → v{latest}',
   updateButton: 'Update',
   updating: 'Updating…',
   restartButton: 'Restart to finish',
@@ -130,7 +130,7 @@ export const updateEn: Record<UpdateLocaleKey, string> = {
 /** Simplified Chinese sidebar update notice copy. */
 export const updateZh: Record<UpdateLocaleKey, string> = {
   available: '有可用更新',
-  versions: '{current} → {latest}',
+  versions: 'v{current} → v{latest}',
   updateButton: '更新',
   updating: '正在更新…',
   restartButton: '重启以完成',

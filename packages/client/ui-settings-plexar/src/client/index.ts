@@ -206,9 +206,9 @@ class FeaturesController {
 function projectUpdateStatus(status: UpdateStatus): UpdateNoticeState {
   if (status.state === 'failed') return status.error === undefined ? { state: 'failed' } : { state: 'failed', error: status.error }
   if (status.state === 'available') {
-    return status.local === undefined || status.remote === undefined
+    return status.localVersion === undefined || status.remoteVersion === undefined
       ? { state: 'available' }
-      : { state: 'available', current: status.local.slice(0, 7), latest: status.remote.slice(0, 7) }
+      : { state: 'available', current: status.localVersion, latest: status.remoteVersion }
   }
   return { state: status.state }
 }

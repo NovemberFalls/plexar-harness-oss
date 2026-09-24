@@ -41,8 +41,8 @@ describe('UpdateNotice', () => {
   })
 
   it('shows the current and latest versions when both are known', () => {
-    renderNotice({ state: 'available', current: 'b1adc92', latest: '7f2340b' }, true)
-    expect(screen.getByText('b1adc92 → 7f2340b')).toBeTruthy()
+    renderNotice({ state: 'available', current: '0.1.0', latest: '0.2.0' }, true)
+    expect(screen.getByText('v0.1.0 → v0.2.0')).toBeTruthy()
   })
 
   it('shows an updating pill with no interactive button', () => {

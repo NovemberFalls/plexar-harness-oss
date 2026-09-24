@@ -61,14 +61,22 @@ describe('PlexarUpdate', () => {
     vi.restoreAllMocks()
   })
 
-  /** Queue the three calls `computeStatus()` makes: branch, local HEAD, remote ls-remote. */
+  /** Queue the calls `computeStatus()` makes while current: branch, local HEAD, local manifest, remote ls-remote. */
   function queueStatus(branch: string, head: string, remote: string): void {
-    queue.push({ stdout: branch }, { stdout: head }, { stdout: remote })
+    queue.push({ stdout: branch }, { stdout: head }, { stdout: '{"version":"0.1.0"}' }, { stdout: remote })
+  }
+
+  /** Queue an available check: remote `bbbbbbbbbb` is ahead, then the fetch and the remote manifest read. */
+  function queueAvailable(): void {
+    queue.push(
+      { stdout: 'main' }, { stdout: 'aaaaaaaaaa' }, { stdout: '{"version":"0.1.0"}' }, { stdout: 'bbbbbbbbbb' }, { code: 1 },
+      { stdout: '' }, { stdout: '{"version":"0.2.0"}' },
+    )
   }
 
   /** Drain the microtask queue enough for every queued fake child to settle. */
   async function flush(): Promise<void> {
-    for (let i = 0; i < 10; i++) await Promise.resolve()
+    for (let i = 0; i < 40; i++) await Promise.resolve()
   }
 
   async function load(checkIntervalMs = 3600000): Promise<import('../src/update.ts').PlexarUpdate> {
@@ -94,9 +102,11 @@ describe('PlexarUpdate', () => {
   })
 
   it('reports available when the remote tip is ahead and not an ancestor', async () => {
-    queue.push({ stdout: 'main' }, { stdout: 'aaaaaaaaaa' }, { stdout: 'bbbbbbbbbb' }, { code: 1 })
+    queueAvailable()
     const service = await load()
-    expect(await service.status()).toMatchObject({ state: 'available', remote: 'bbbbbbbbbb', branch: 'main' })
+    expect(await service.status()).toMatchObject({
+      state: 'available', remote: 'bbbbbbbbbb', branch: 'main', localVersion: '0.1.0', remoteVersion: '0.2.0',
+    })
   })
 
   it('re-checks on the configured interval', async () => {
@@ -106,7 +116,7 @@ describe('PlexarUpdate', () => {
       const service = await load(1000)
       expect(await service.status()).toMatchObject({ state: 'current' })
 
-      queue.push({ stdout: 'main' }, { stdout: 'aaaaaaaaaa' }, { stdout: 'bbbbbbbbbb' }, { code: 1 })
+      queueAvailable()
       await vi.advanceTimersByTimeAsync(1000)
       expect(await service.status()).toMatchObject({ state: 'available' })
     } finally {
@@ -129,7 +139,7 @@ describe('PlexarUpdate', () => {
   })
 
   it('transitions current -> available -> updating -> restart-required across apply()', async () => {
-    queue.push({ stdout: 'main' }, { stdout: 'aaaaaaaaaa' }, { stdout: 'bbbbbbbbbb' }, { code: 1 })
+    queueAvailable()
     const service = await load()
     expect(await service.status()).toMatchObject({ state: 'available' })
 
@@ -139,7 +149,7 @@ describe('PlexarUpdate', () => {
       { code: 0 },
       { code: 0 },
       { code: 0 },
-      { stdout: 'main' }, { stdout: 'bbbbbbbbbb' }, { stdout: 'bbbbbbbbbb' },
+      { stdout: 'main' }, { stdout: 'bbbbbbbbbb' }, { stdout: '{"version":"0.2.0"}' }, { stdout: 'bbbbbbbbbb' },
     )
     const applyPromise = service.apply()
     const result = await applyPromise

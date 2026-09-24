@@ -48,6 +48,10 @@ export interface UpdateStatus {
   readonly remote?: string
   /** Commit sha the checkout is at, once known. */
   readonly local?: string
+  /** Plexar version (`packages/bundle/plexar/package.json`) of the checkout, once known. */
+  readonly localVersion?: string
+  /** Plexar version at `remote`, read after fetching it; set only when `state` is `'available'`. */
+  readonly remoteVersion?: string
   /** Tracked local branch name, once known. */
   readonly branch?: string
   /** Failure message, populated only when `state` is `'failed'`. */
@@ -74,9 +78,44 @@ function runGit(root: string, args: readonly string[]): Promise<string | undefin
 }
 
 /** `git ls-remote origin refs/heads/<branch>`, bounded by {@link REMOTE_CHECK_TIMEOUT_MS}. */
-function lsRemote(root: string, branch: string): Promise<string | undefined> {
+async function lsRemote(root: string, branch: string): Promise<string | undefined> {
+  return (await runGitBounded(root, ['ls-remote', 'origin', `refs/heads/${branch}`]))?.split(/\s/)[0]
+}
+
+/** Path of the manifest whose `version` is the Plexar version, relative to the checkout root. */
+const VERSION_MANIFEST = 'packages/bundle/plexar/package.json'
+
+/**
+ * The `version` field of a manifest's JSON text.
+ * @param text - package.json contents.
+ * @returns the version, or undefined when the text is not a manifest with a string version.
+ */
+export function versionOf(text: string | undefined): string | undefined {
+  if (text === undefined) return undefined
+  try {
+    const parsed: unknown = JSON.parse(text)
+    const version = typeof parsed === 'object' && parsed !== null ? (parsed as { version?: unknown }).version : undefined
+    return typeof version === 'string' ? version : undefined
+  } catch (error) {
+    // A manifest that is not JSON has no readable version; the notice then shows none.
+    void error
+    return undefined
+  }
+}
+
+/**
+ * The Plexar version at a remote commit: fetches the branch tip (no working-tree change), then reads
+ * the manifest from that commit. Both steps are bounded by {@link REMOTE_CHECK_TIMEOUT_MS}.
+ */
+async function remoteVersion(root: string, branch: string, commit: string): Promise<string | undefined> {
+  if (await runGitBounded(root, ['fetch', '--quiet', 'origin', `refs/heads/${branch}`]) === undefined) return undefined
+  return versionOf(await runGitBounded(root, ['show', `${commit}:${VERSION_MANIFEST}`]))
+}
+
+/** Run one git subcommand bounded by {@link REMOTE_CHECK_TIMEOUT_MS}; trimmed stdout, or undefined on failure. */
+function runGitBounded(root: string, args: readonly string[]): Promise<string | undefined> {
   return new Promise((resolvePromise) => {
-    const child = spawn('git', ['ls-remote', 'origin', `refs/heads/${branch}`], {
+    const child = spawn('git', args, {
       cwd: root,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'ignore'],
@@ -86,7 +125,7 @@ function lsRemote(root: string, branch: string): Promise<string | undefined> {
     const timer = setTimeout(() => child.kill(), REMOTE_CHECK_TIMEOUT_MS)
     child.on('close', (code) => {
       clearTimeout(timer)
-      resolvePromise(code === 0 ? out.split(/\s/)[0] : undefined)
+      resolvePromise(code === 0 ? out.trim() : undefined)
     })
     child.on('error', () => {
       clearTimeout(timer)
@@ -158,6 +197,7 @@ export class PlexarUpdate extends TypertRemoteService {
     const branch = await runGit(this.root, ['rev-parse', '--abbrev-ref', 'HEAD'])
     if (branch === undefined || branch === 'HEAD') return { state: 'current', checkedAt: Date.now() }
     const head = await runGit(this.root, ['rev-parse', 'HEAD'])
+    const localVersion = versionOf(await runGit(this.root, ['show', `HEAD:${VERSION_MANIFEST}`]))
     const remote = await lsRemote(this.root, branch)
     if (head === undefined) return { state: 'current', branch, checkedAt: Date.now() }
     if (remote === undefined) return { state: 'current', local: head, branch, checkedAt: Date.now() }
@@ -165,7 +205,11 @@ export class PlexarUpdate extends TypertRemoteService {
     // A remote commit the checkout already contains is not an update (local is ahead or equal).
     const ancestor = await runGit(this.root, ['merge-base', '--is-ancestor', remote, 'HEAD'])
     if (ancestor !== undefined) return { state: 'current', local: head, remote, branch, checkedAt: Date.now() }
-    return { state: 'available', local: head, remote, branch, checkedAt: Date.now() }
+    return {
+      state: 'available', local: head, remote, branch, checkedAt: Date.now(),
+      ...localVersion === undefined ? {} : { localVersion },
+      ...await remoteVersion(this.root, branch, remote).then(version => version === undefined ? {} : { remoteVersion: version }),
+    }
   }
 
   /**

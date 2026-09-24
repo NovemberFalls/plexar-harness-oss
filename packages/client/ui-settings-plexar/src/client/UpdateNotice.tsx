@@ -9,7 +9,7 @@ import css from './UpdateNotice.module.css'
 
 /** The states {@link UpdateNotice} renders explicitly; `'current'` renders nothing. */
 export type UpdateNoticeState =
-  /** `current` and `latest` are short commit ids of the checkout and of `origin`'s tip. */
+  /** `current` and `latest` are the Plexar versions of the checkout and of `origin`'s tip. */
   | { readonly state: 'available'; readonly current?: string; readonly latest?: string }
   | { readonly state: 'updating' }
   | { readonly state: 'restart-required' }
