@@ -237,8 +237,13 @@ export async function checkGate({ fetchMeFn = fetchMe, resolveKeyFn = resolveKey
     return { ok: true, key: resolved.key, warning: "Can't reach Plexar; starting offline." };
   }
   if (me.status === 401) return { ok: false, message: UNAUTHORIZED_COPY, exitCode: 1 };
+  // Only a definite answer blocks: any other status (a gateway without these routes, a 5xx) is
+  // treated like being offline, so an outage on plexar-llm never locks people out.
+  if (me.status !== 200) return { ok: true, key: resolved.key, warning: "Can't check Plexar access right now; starting anyway." };
   if (!me.body.entitled) return { ok: false, message: reasonCopy(me.body.reason), exitCode: 1 };
-  return { ok: true, key: resolved.key };
+  // Serving chat models only; classifiers are not chat models and stay out of the pickers.
+  const models = Array.isArray(me.body.models) ? me.body.models.filter(m => m.kind === 'chat' && m.serving === true) : undefined;
+  return models === undefined ? { ok: true, key: resolved.key } : { ok: true, key: resolved.key, models };
 }
 
 /** Commands that skip the entitlement gate. */

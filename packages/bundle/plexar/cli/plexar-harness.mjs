@@ -674,6 +674,8 @@ async function passGate() {
   }
   if (gate.warning) process.stderr.write(style.yellow(`${gate.warning}\n`));
   process.env.PLEXAR_HARNESS_KEY = gate.key;
+  // Read by the plexar provider's model list in cordis.patch.yml.
+  if (gate.models !== undefined) process.env.PLEXAR_HARNESS_MODELS = JSON.stringify(gate.models);
   return true;
 }
 

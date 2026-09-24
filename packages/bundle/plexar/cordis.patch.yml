@@ -23,25 +23,41 @@
         retryPolicy:
           mode: normal
           maxRetries: 2
-        models:
-          - id: !!js process.env.PLEXAR_MODEL ?? 'qwen3.8-27b'
-            name: Qwen3.8 27B
-            # Multimodal: reads screenshots and pasted images as well as text.
-            input: [text, image]
-            contextWindow: 131072
-            maxTokens: 16384
-            # vLLM's Qwen chat template takes enable_thinking; off/high map to false/true.
-            compat:
-              thinkingFormat: qwen-chat-template
-            reasoningEfforts:
-              off:
-              high: high
-          # Vision model: accepts images in the prompt (verified on the rig 2026-09-24).
-          - id: gemma-4-26b-fp8
-            name: Gemma 4 26B
-            contextWindow: 131072
-            maxTokens: 16384
-            input: [text, image]
+        # The launcher puts the signed-in person's serving chat models (from /api/harness/me) in
+        # PLEXAR_HARNESS_MODELS; fields plexar-llm leaves null come from the table below, which is
+        # also the whole list when the variable is absent (offline start, developer key).
+        models: !!js |-
+          (() => {
+            const known = {
+              'qwen3.8-27b': {
+                name: 'Qwen3.8 27B', input: ['text', 'image'], contextWindow: 131072, maxTokens: 16384,
+                compat: { thinkingFormat: 'qwen-chat-template' }, reasoningEfforts: { off: null, high: 'high' },
+              },
+              'gemma-4-26b-fp8': { name: 'Gemma 4 26B', input: ['text', 'image'], contextWindow: 131072, maxTokens: 16384 },
+            };
+            const fromTable = id => ({ id, ...known[id] });
+            let served;
+            try { served = JSON.parse(process.env.PLEXAR_HARNESS_MODELS ?? 'null'); } catch (error) { served = null; }
+            if (!Array.isArray(served) || served.length === 0) {
+              const pinned = process.env.PLEXAR_MODEL;
+              return pinned && !known[pinned] ? [{ id: pinned, name: pinned }, ...Object.keys(known).map(fromTable)] : Object.keys(known).map(fromTable);
+            }
+            return served.map((m) => {
+              const k = known[m.id] ?? {};
+              const efforts = Array.isArray(m.reasoning_efforts) && m.reasoning_efforts.length > 0
+                ? Object.fromEntries(m.reasoning_efforts.map(level => [level, level === 'off' || level === 'none' ? null : level]))
+                : k.reasoningEfforts;
+              return {
+                id: m.id,
+                name: m.name ?? k.name ?? m.id,
+                input: Array.isArray(m.input) ? m.input : k.input ?? ['text'],
+                contextWindow: m.context_window ?? k.contextWindow ?? 131072,
+                maxTokens: m.max_output_tokens ?? k.maxTokens ?? 16384,
+                ...k.compat ? { compat: k.compat } : {},
+                ...efforts ? { reasoningEfforts: efforts } : {},
+              };
+            });
+          })()
 
 - id: agent-default-model
   config:

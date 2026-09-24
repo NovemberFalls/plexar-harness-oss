@@ -79,6 +79,27 @@ test('checkGate: network failure -> warns and continues offline rather than bloc
   assert.equal(result.warning, "Can't reach Plexar; starting offline.");
 });
 
+test('checkGate: a status other than 200/401 (e.g. 404 before deployment) starts with a warning', async () => {
+  const result = await checkGate({
+    resolveKeyFn: () => ({ key: 'the-key', source: 'keyring' }),
+    fetchMeFn: async () => ({ status: 404, body: {} }),
+  });
+  assert.deepEqual(result, { ok: true, key: 'the-key', warning: "Can't check Plexar access right now; starting anyway." });
+});
+
+test('checkGate: entitled passes on only serving chat models', async () => {
+  const models = [
+    { id: 'chat-up', kind: 'chat', serving: true },
+    { id: 'chat-down', kind: 'chat', serving: false },
+    { id: 'signal', kind: 'classifier', serving: true },
+  ]
+  const result = await checkGate({
+    resolveKeyFn: () => ({ key: 'the-key', source: 'keyring' }),
+    fetchMeFn: async () => ({ status: 200, body: { entitled: true, reason: null, models } }),
+  });
+  assert.deepEqual(result.models, [models[0]]);
+});
+
 test('reasonCopy: an unlisted reason falls back to the product_not_granted copy', () => {
   assert.equal(reasonCopy('some_future_reason'), REASON_COPY.product_not_granted);
   assert.equal(reasonCopy(null), REASON_COPY.product_not_granted);
