@@ -17,13 +17,15 @@
         displayName: Plexar Rig
         apiKeyEnv: PLEXAR_HARNESS_KEY
         api: openai-completions
+        # Preselected effort; the picker lists the model's levels with no separate "Default" row.
+        reasoning: high
         baseURL: !!js (process.env.PLEXAR_RIG_URL ?? 'https://plexar-llm.boord-its.com') + '/v1'
         retryPolicy:
           mode: normal
           maxRetries: 2
         models:
           - id: !!js process.env.PLEXAR_MODEL ?? 'qwen3.8-27b'
-            name: Plexar Qwen
+            name: Qwen3.8 27B
             contextWindow: 131072
             maxTokens: 16384
             # vLLM's Qwen chat template takes enable_thinking; off/high map to false/true.

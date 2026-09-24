@@ -400,8 +400,9 @@ export function ModelSelect(
                 {state.groups.map((group) => {
                   const headingId = `${id}-${group.id}`
                   return (
-                    <section role="group" aria-labelledby={headingId} className={css.group} key={group.id}>
-                      <div className={css.groupTitle} id={headingId}>{group.name}</div>
+                    <section role="group" aria-labelledby={state.groups.length > 1 ? headingId : undefined} aria-label={state.groups.length > 1 ? undefined : group.name} className={css.group} key={group.id}>
+                      {/* One provider needs no heading: the list is just its models. */}
+                      {state.groups.length > 1 && <div className={css.groupTitle} id={headingId}>{group.name}</div>}
                       {group.models.map((model) => {
                         const selected = state.current?.provider === group.id && state.current.model === model.id
                         return (
