@@ -26,6 +26,8 @@
         models:
           - id: !!js process.env.PLEXAR_MODEL ?? 'qwen3.8-27b'
             name: Qwen3.8 27B
+            # Multimodal: reads screenshots and pasted images as well as text.
+            input: [text, image]
             contextWindow: 131072
             maxTokens: 16384
             # vLLM's Qwen chat template takes enable_thinking; off/high map to false/true.
@@ -49,8 +51,10 @@
 # ---- persona ------------------------------------------------------------------
 - id: system-prompt
   config:
+    # The core opener names DeepSeek Harness; Plexar introduces itself in the persona instead.
+    includeHarnessIdentity: false
     personaPrefix: >-
-      You are Plexar, a coding agent running on a self-hosted {{model}} model.
+      You are Plexar Harness, a coding agent running on a self-hosted {{model}} model.
       Work in the repository you are given. Prefer reading files and running
       commands over guessing.
     personaSuffix: !!js >-
