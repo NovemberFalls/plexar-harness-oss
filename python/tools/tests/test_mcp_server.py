@@ -170,8 +170,9 @@ def test_tools_list_is_exactly_six_tools_with_chats_texts(server):
     assert create["properties"]["sources"] == {
         "type": "object",
         "additionalProperties": {
-            "type": "object", "required": ["data_base64"],
-            "properties": {"media_type": {"type": "string"},
+            "type": "object", "required": ["name", "data_base64"],
+            "properties": {"name": {"type": "string"},
+                           "media_type": {"type": "string"},
                            "data_base64": {"type": "string"}}}}
     digests = {t["name"]: hashlib.sha256(t["description"].encode()).hexdigest()
                for t in tools}

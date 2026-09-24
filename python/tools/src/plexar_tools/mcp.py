@@ -15,8 +15,8 @@ keep Chat's description and argument schema verbatim; `read_file`, `find_in_file
 `query_sheet` add a required `document` ({name, text}: the text
 `extract_document` returned at upload), `convert_document` and
 `extract_document` a required `file` ({name, media_type?, data_base64}), and
-`create_document` an optional `sources` (file name -> {media_type?,
-data_base64}) holding the files its image blocks name.
+`create_document` an optional `sources` (reference as the spec names it ->
+{name, media_type?, data_base64}) holding the files its image blocks name.
 
 A `tools/call` result is ``{"content": [{"type": "text", "text": content}],
 "isError": not ok, "structuredContent": {"ok", "content", "detail", "extra"}}``,
@@ -59,8 +59,9 @@ SOURCES_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": {
         "type": "object",
-        "required": ["data_base64"],
-        "properties": {"media_type": {"type": "string"},
+        "required": ["name", "data_base64"],
+        "properties": {"name": {"type": "string"},
+                       "media_type": {"type": "string"},
                        "data_base64": {"type": "string"}},
     },
 }
@@ -145,16 +146,19 @@ def _file(arguments: dict[str, Any]) -> tuple[str, bytes]:
     return given["name"], body
 
 
-def _sources(arguments: dict[str, Any]) -> dict[str, bytes]:
+def _sources(arguments: dict[str, Any]) -> dict[str, tuple[str, bytes]]:
     given = arguments.get("sources", {})
     if not isinstance(given, dict):
-        raise _BadParams("sources must be an object keyed by file name")
-    out: dict[str, bytes] = {}
+        raise _BadParams("sources must be an object keyed by image reference")
+    out: dict[str, tuple[str, bytes]] = {}
     for named, entry in given.items():
-        if not (isinstance(entry, dict) and isinstance(entry.get("data_base64"), str)):
-            raise _BadParams(f"sources[{named!r}] must be an object with string data_base64")
+        if not (isinstance(entry, dict) and isinstance(entry.get("name"), str)
+                and isinstance(entry.get("data_base64"), str)):
+            raise _BadParams(f"sources[{named!r}] must be an object with string "
+                             f"name and data_base64")
         try:
-            out[named] = base64.b64decode(entry["data_base64"], validate=True)
+            out[named] = (entry["name"],
+                          base64.b64decode(entry["data_base64"], validate=True))
         except (binascii.Error, ValueError) as exc:
             raise _BadParams(f"sources[{named!r}].data_base64 is not base64: {exc}") from exc
     return out

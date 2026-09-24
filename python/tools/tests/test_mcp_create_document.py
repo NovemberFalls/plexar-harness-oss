@@ -33,6 +33,10 @@ _SPECS = {
 }
 
 
+def _source(name: str, body: bytes) -> dict:
+    return {"name": name, "data_base64": base64.b64encode(body).decode()}
+
+
 def _decoded(result: dict) -> tuple[str, bytes]:
     output = result["structuredContent"]["output"]
     return output["name"], base64.b64decode(output["data_base64"])
@@ -61,7 +65,7 @@ def test_an_image_source_supplied_by_name_is_placed(server):
         "kind": "docx", "name": "Illustrated SOP",
         "blocks": [{"type": "heading1", "text": "Step one"},
                    {"type": "image", "source": "illustrated.docx", "index": 1}],
-        "sources": {"illustrated.docx": {"data_base64": base64.b64encode(photo).decode()}}})
+        "sources": {"illustrated.docx": _source("illustrated.docx", photo)}})
     assert result["isError"] is False, result
     name, body = _decoded(result)
     assert len(office.read(body, name).images) == 1
@@ -81,7 +85,7 @@ def test_a_missing_image_source_is_the_distinct_refusal(server):
                     "those as the image source and send it again — do NOT tell "
                     "the user their file is missing."),
         "detail": "no file — a source is missing",
-        "extra": {"kind": "missing_image"}}
+        "extra": {"needed_sources": ["photos.docx"], "kind": "missing_image"}}
 
 
 def test_an_image_index_past_the_source_is_chats_missing_image_sentence(server):
@@ -89,7 +93,7 @@ def test_an_image_index_past_the_source_is_chats_missing_image_sentence(server):
     result = server.call("create_document", {
         "kind": "pdf", "name": "SOP",
         "blocks": [{"type": "image", "source": "illustrated.docx", "index": 9}],
-        "sources": {"illustrated.docx": {"data_base64": base64.b64encode(photo).decode()}}})
+        "sources": {"illustrated.docx": _source("illustrated.docx", photo)}})
     assert result["structuredContent"] == {
         "ok": False,
         "content": ("That document could not be assembled: that file has 2 "
@@ -112,8 +116,7 @@ def test_create_writes_nothing_to_disk():
         pictured = running.call("create_document", {
             "kind": "pdf", "name": "b",
             "blocks": [{"type": "image", "source": "illustrated.docx", "index": 1}],
-            "sources": {"illustrated.docx": {
-                "data_base64": base64.b64encode(photo).decode()}}})
+            "sources": {"illustrated.docx": _source("illustrated.docx", photo)}})
         assert running.close() == 0
         assert (_listing(empty), _listing(PACKAGE)) == before
     for result in (plain, pictured):
@@ -123,8 +126,61 @@ def test_create_writes_nothing_to_disk():
 def test_malformed_sources_are_invalid_params(server):
     reply = server.request("tools/call", {"name": "create_document", "arguments": {
         "kind": "docx", "name": "x", "blocks": [{"type": "paragraph", "text": "y"}],
-        "sources": {"a.docx": {"data_base64": "!!not base64!!"}}}})
+        "sources": {"a.docx": {"name": "a.docx", "data_base64": "!!not base64!!"}}}})
     assert reply["error"]["code"] == -32602
+    nameless = server.request("tools/call", {"name": "create_document", "arguments": {
+        "kind": "docx", "name": "x", "blocks": [{"type": "paragraph", "text": "y"}],
+        "sources": {"a.docx": {"data_base64": ""}}}})
+    assert nameless["error"]["code"] == -32602
+
+
+def test_an_unreadable_source_is_named_by_its_real_name(server):
+    result = server.call("create_document", {
+        "kind": "docx", "name": "SOP",
+        "blocks": [{"type": "image", "source": "65a3f0c9", "index": 1}],
+        "sources": {"65a3f0c9": _source("photos.docx", b"PK not a zip")}})
+    assert result["structuredContent"] == {
+        "ok": False,
+        "content": ("photos.docx could not be read, so its pictures could not "
+                    "be re-used and no file was created."),
+        "detail": "no file — a source could not be read",
+        "extra": {"kind": "missing_image"}}
+
+
+@pytest.mark.parametrize("real_name", ["photos.pdf", "photos.docx"])
+def test_a_file_id_reference_reads_by_the_sources_real_name(server, real_name):
+    photo = (FIXTURES / "illustrated.docx").read_bytes()
+    if real_name.endswith(".pdf"):
+        photo = office.convert(photo, "illustrated.docx", "pdf")[0]
+    result = server.call("create_document", {
+        "kind": "pdf", "name": "SOP",
+        "header": {"text": "Kitchen", "image": {"source": "65a3f0c9", "index": 2}},
+        "blocks": [{"type": "heading1", "text": "Step one"},
+                   {"type": "image", "source": "65a3f0c9", "index": 1}],
+        "sources": {"65a3f0c9": _source(real_name, photo)}})
+    assert result["isError"] is False, result
+    assert _decoded(result)[1].startswith(b"%PDF-")
+
+
+def test_needed_sources_lists_every_unsupplied_reference(server):
+    photo = (FIXTURES / "illustrated.docx").read_bytes()
+    spec = {"kind": "docx", "name": "SOP",
+            "blocks": [{"type": "image", "source": "zeta-ref", "index": 1},
+                       {"type": "image", "source": "alpha-ref", "index": 1}]}
+    one = server.call("create_document", {
+        **spec, "sources": {"zeta-ref": _source("z.docx", photo)}})
+    assert one["structuredContent"]["extra"] == {
+        "needed_sources": ["alpha-ref"], "kind": "missing_image"}
+    none = server.call("create_document", spec)
+    assert none["structuredContent"]["extra"] == {
+        "needed_sources": ["alpha-ref", "zeta-ref"], "kind": "missing_image"}
+    assert none["structuredContent"]["detail"] == "no file — a source is missing"
+
+
+def test_a_spec_without_pictures_ignores_sources(server):
+    result = server.call("create_document", {
+        "kind": "docx", "name": "Plain", **_SPECS["docx"]})
+    assert result["isError"] is False
 
 
 @pytest.mark.parametrize("name,body,convertible", [

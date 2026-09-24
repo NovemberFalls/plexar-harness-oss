@@ -373,16 +373,17 @@ def convert(result: ToolResult, name: str, body: bytes
         detail=f"converted to {generated.name}"), generated
 
 
-def create(result: ToolResult, sources: dict[str, bytes]
+def create(result: ToolResult, sources: dict[str, tuple[str, bytes]]
            ) -> tuple[ToolResult, office.Generated | None]:
     """The create arm of `App._attach_generated`, minus the store.
 
     A spec without pictures was built by the tool module; a spec with pictures
     comes back as `extra.compose` and is built here from the caller's
-    `sources`, keyed by the file name each image block names.
+    `sources`, keyed by the reference each image block names exactly as the
+    spec names it (a file name, a partial name or a file id).
 
     @param result: The validated `create_document` result.
-    @param sources: File name -> bytes for every file the spec references.
+    @param sources: Reference -> (the file's real name, its bytes).
     @returns: The result and the produced file, or `None` when nothing was produced.
     """
     extra = result.extra or {}
@@ -397,22 +398,26 @@ def create(result: ToolResult, sources: dict[str, bytes]
                             + office.furniture_refs(spec))}
         documents: dict[str, Any] = {}
         for named in sorted(wanted):
-            body = sources.get(named)
-            if body is None:
+            given = sources.get(named)
+            if given is None:
                 known = ", ".join(sorted(sources)) or "none"
-                return _refuse(
+                refused = _refuse(
                     result,
                     f"There is no file {named} in this conversation, so "
                     f"nothing was created. The files here are: {known}. "
                     f"Use one of those as the image source and send it "
                     f"again — do NOT tell the user their file is missing.",
-                    "no file — a source is missing", MISSING_IMAGE), None
+                    "no file — a source is missing", MISSING_IMAGE)
+                return _replace(refused, extra={
+                    "needed_sources": sorted(wanted - set(sources)),
+                    "kind": MISSING_IMAGE}), None
+            source_name, body = given
             try:
-                documents[named] = office.read(body, named)
+                documents[named] = office.read(body, source_name)
             except Exception:  # noqa: BLE001 - Chat's own boundary, same sentence
                 return _refuse(
                     result,
-                    f"{named} could not be read, so its pictures "
+                    f"{source_name} could not be read, so its pictures "
                     f"could not be re-used and no file was created.",
                     "no file — a source could not be read", MISSING_IMAGE), None
         try:
