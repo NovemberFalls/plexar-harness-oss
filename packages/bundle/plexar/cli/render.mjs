@@ -1,4 +1,7 @@
 /** Terminal rendering of ACP `session/update` events: thought, answer, tool calls, usage. */
+import { readFileSync } from 'node:fs';
+import { isAbsolute, resolve } from 'node:path';
+import { lineDiff, renderDiff } from './diff.mjs';
 
 const color = process.stdout.isTTY && !process.env.NO_COLOR;
 const sgr = (open, close) => (text) => (color ? `\x1b[${open}m${text}\x1b[${close}m` : String(text));
@@ -16,6 +19,24 @@ export const style = {
 };
 
 const TOOL_OUTPUT_LINES = 4;
+/** Diff rows shown under an edit or write before `… N more lines`. */
+const DIFF_ROWS = 16;
+
+/** The file an edit or write tool call changes, or undefined for any other call. */
+function editedFile(rawInput) {
+  if (!rawInput || typeof rawInput.file_path !== 'string') return undefined;
+  const edits = typeof rawInput.old_string === 'string' || typeof rawInput.content === 'string';
+  return edits ? rawInput.file_path : undefined;
+}
+
+function readOrEmpty(path) {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch {
+    // A file the call is about to create does not exist yet: its before-state is empty.
+    return '';
+  }
+}
 const GUTTER = 2;
 
 /**
@@ -80,7 +101,10 @@ export class Renderer {
   /**
    * @param {{out?: NodeJS.WritableStream, showThinking?: boolean}} [options]
    */
-  constructor({ out = process.stdout, showThinking = true, columns = () => process.stdout.columns || 100 } = {}) {
+  constructor({ out = process.stdout, showThinking = true, columns = () => process.stdout.columns || 100, cwd = process.cwd() } = {}) {
+    this.cwd = cwd;
+    /** Before-snapshots of files that edit/write calls in flight will change, by tool call id. */
+    this.snapshots = new Map();
     this.out = out;
     this.columns = columns;
     this.showThinking = showThinking;
@@ -188,11 +212,22 @@ export class Renderer {
       case 'tool_call': {
         this.#enter(`tool:${update.toolCallId}`);
         this.tools.set(update.toolCallId, update.title);
+        const file = editedFile(update.rawInput);
+        if (file) {
+          const path = isAbsolute(file) ? file : resolve(this.cwd, file);
+          this.snapshots.set(update.toolCallId, { path, file, before: readOrEmpty(path) });
+        }
         this.#write(`${style.accent('●')} ${style.bold(update.title ?? 'tool')}${style.dim(`(${toolArgs(update.rawInput)})`)}\n`);
         break;
       }
       case 'tool_call_update': {
         if (update.status !== 'completed' && update.status !== 'failed') break;
+        const snap = this.snapshots.get(update.toolCallId);
+        this.snapshots.delete(update.toolCallId);
+        if (snap && update.status === 'completed' && this.#drawDiff(snap)) {
+          this.block = 'tool-done';
+          break;
+        }
         const text = toolText(update.content);
         const lines = text ? text.split('\n').map((l) => l.trimEnd()).filter(Boolean) : [update.status];
         const shown = lines.slice(0, TOOL_OUTPUT_LINES);
@@ -210,6 +245,22 @@ export class Renderer {
         // Plans, mode and option changes, and future kinds carry nothing this terminal view shows.
         break;
     }
+  }
+
+  /** Draw the change a completed edit/write made; false when the file did not change. */
+  #drawDiff({ path, file, before }) {
+    const after = readOrEmpty(path);
+    if (after === before) return false;
+    const { lines, added, removed } = renderDiff(lineDiff(before, after), {
+      width: this.columns() - 1, maxRows: DIFF_ROWS, color,
+    });
+    const verb = before === '' ? 'Created' : 'Updated';
+    const counts = [added ? style.green(`+${added}`) : '', removed ? style.red(`-${removed}`) : ''].filter(Boolean).join(' ');
+    this.#write(`  ⎿ ${verb} ${style.bold(file)} ${counts}
+`);
+    for (const line of lines) this.#write(`${line}
+`);
+    return true;
   }
 
   /** Finish the turn: flush the answer and print the usage line. */

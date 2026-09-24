@@ -189,7 +189,7 @@ class App {
     this.quiet = false;
     this.screen = new Screen();
     this.spinner = new Spinner(this.screen);
-    this.renderer = new Renderer({ out: this.tty ? this.screen : process.stdout, showThinking: this.interactive && !args['no-thinking'] });
+    this.renderer = new Renderer({ out: this.tty ? this.screen : process.stdout, showThinking: this.interactive && !args['no-thinking'], cwd: this.workspace });
     this.menu = [...LOCAL_COMMANDS, ...HARNESS_COMMANDS, ...skillCommands()];
     this.lastInterrupt = 0;
     this.runtime = null;

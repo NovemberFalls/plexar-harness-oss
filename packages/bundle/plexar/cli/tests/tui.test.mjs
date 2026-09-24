@@ -119,6 +119,34 @@ const trust2 = select({ title: 'Trust this folder?', options: ['Yes, trust it', 
 dispatchKey('y', { name: 'y' });
 check('y picks the yes option', (await trust2) === 0);
 
+// Edit/write diffs: real line numbers, -/+ rows, context, capped with "more lines".
+const { lineDiff, renderDiff } = await import(`${cli}diff.mjs`);
+const d = lineDiff('a\nb\nc\nd\n', 'a\nB\nc\nd\ne\n');
+check('lineDiff marks a replaced and an appended line', JSON.stringify(d.filter((r) => r.kind !== ' ').map((r) => r.kind + (r.oldNo ?? r.newNo) + r.text)) === JSON.stringify(['-2b', '+2B', '+5e']), JSON.stringify(d));
+const big = renderDiff(lineDiff('', Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n')), { width: 60, maxRows: 16, color: false });
+check('long diffs cap with a more-lines row', big.lines.length === 17 && big.lines[16].includes('24 more lines') && big.added === 40, big.lines.join('\n'));
+{
+  const { mkdtempSync, writeFileSync: wf } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join: pj } = await import('node:path');
+  const dir = mkdtempSync(pj(tmpdir(), 'plexar-diff-'));
+  wf(pj(dir, 'app.py'), 'def add(a, b):\n    return a + b\n');
+  let drawn = '';
+  const { Renderer: DiffRenderer } = await import(`${cli}render.mjs`);
+  const r = new DiffRenderer({ out: { write: (x) => { drawn += x; } }, columns: () => 60, cwd: dir });
+  r.update({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'edit', rawInput: { file_path: 'app.py', old_string: 'return a + b', new_string: 'return a - b' } });
+  wf(pj(dir, 'app.py'), 'def add(a, b):\n    return a - b\n');
+  r.update({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed', content: [] });
+  const shown = drawn.split('\n');
+  check('edit shows Updated with counts', shown.some((l) => l.includes('Updated') && l.includes('app.py') && l.includes('+1') && l.includes('-1')), drawn);
+  check('edit shows numbered - and + rows', shown.some((l) => /2 - {5}return a \+ b/.test(l)) && shown.some((l) => /2 \+ {5}return a - b/.test(l)), drawn);
+  drawn = '';
+  r.update({ sessionUpdate: 'tool_call', toolCallId: 't2', title: 'write', rawInput: { file_path: 'new.txt', content: 'hello' } });
+  wf(pj(dir, 'new.txt'), 'hello\n');
+  r.update({ sessionUpdate: 'tool_call_update', toolCallId: 't2', status: 'completed', content: [] });
+  check('write of a new file shows Created', drawn.includes('Created') && drawn.includes('1 + hello'), drawn);
+}
+
 const { Renderer } = await import(`${cli}render.mjs`);
 let rendered = '';
 const renderer = new Renderer({ out: { write: (s) => { rendered += s; } }, columns: () => 50 });

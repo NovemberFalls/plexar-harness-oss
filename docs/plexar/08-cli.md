@@ -126,7 +126,7 @@ On exit the client prints `resume with: plexar-harness --resume <id>`. Sessions 
 | `agent_thought_chunk` | Dim italic text after `✻`, word-wrapped under a two-column gutter; one `✻ thinking…` line when collapsed |
 | `agent_message_chunk` | Answer text after an orange `●`, word-wrapped to the window under a two-column gutter, rendered line by line: headings bold, inline `code` and code fences colored, `**bold**` |
 | `tool_call` | `● <tool>(<main argument>)`, taken from `file_path`, `path`, `command`, `pattern`, `query`, `url`, `name` or `skill` |
-| `tool_call_update` (completed or failed) | Up to four non-blank output lines under `⎿`, then `… +N lines`. A failed call is drawn in red. |
+| `tool_call_update` (completed or failed) | Up to four non-blank output lines under `⎿`, then `… +N lines`. A failed call is drawn in red. A completed `edit` or `write` instead shows `⎿ Updated <file> +A -R` (or `Created`) and a line diff of the file: the file's real line numbers, removed lines on red, added lines on green, two unchanged lines of context around each change, `⋮` between distant changes, and `… N more lines` after 16 rows. The CLI reads the file when the call starts and again when it completes, so the diff covers the whole change even when an edit replaces text in several places. |
 | `usage_update` | Kept for the turn footer |
 | any other kind | Not drawn |
 
