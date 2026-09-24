@@ -9,6 +9,8 @@ export type FeaturesLocaleKey =
   | 'settingUp' | 'needsDownload'
   | 'feature.voiceInput.name' | 'feature.voiceInput.description'
   | 'feature.browserUse.name' | 'feature.browserUse.description'
+  | 'feature.agentTeams.name' | 'feature.agentTeams.description'
+  | 'showDetails' | 'hideDetails'
 
 /** Locale keys the Credits section renders. */
 export type CreditsLocaleKey =
@@ -16,9 +18,9 @@ export type CreditsLocaleKey =
   | 'part.cordis' | 'part.sensevoice' | 'part.playwright' | 'part.tauri'
 
 /**
- * Friendly copy for a known optional bundle, keyed by its exact package name.
- * A bundle absent from this map still renders with a name derived from its
- * package id (never the raw id itself); see {@link FeaturesSection}.
+ * The features users may switch, keyed by exact package name. Only these
+ * bundles get a toggle: profile layers (base, web-app, headless, the SDK and
+ * ACP apps) and Plexar's own bundle are foundations, never features.
  */
 export const KNOWN_FEATURE_BUNDLES: Record<string, { nameKey: FeaturesLocaleKey; descriptionKey: FeaturesLocaleKey }> = {
   '@deepseek-ai/dsh-experimental-voice-input-bundle': {
@@ -28,6 +30,10 @@ export const KNOWN_FEATURE_BUNDLES: Record<string, { nameKey: FeaturesLocaleKey;
   '@deepseek-ai/dsh-browser-use': {
     nameKey: 'feature.browserUse.name',
     descriptionKey: 'feature.browserUse.description',
+  },
+  '@deepseek-ai/dsh-experimental-agent-team-profile': {
+    nameKey: 'feature.agentTeams.name',
+    descriptionKey: 'feature.agentTeams.description',
   },
 }
 
@@ -45,9 +51,13 @@ export const featuresEn: Record<FeaturesLocaleKey, string> = {
   settingUp: 'Setting up…',
   needsDownload: 'Needs a one-time download',
   'feature.voiceInput.name': 'Voice input',
-  'feature.voiceInput.description': 'Speak instead of typing, using an on-device speech model.',
-  'feature.browserUse.name': 'Browser use',
-  'feature.browserUse.description': 'Let the agent drive a real browser to complete tasks.',
+  'feature.voiceInput.description': 'Adds a microphone beside Send. Speak, press Stop, and your words appear in the message box to edit before sending. Speech is transcribed on this computer by a small local model (about 240 MB, downloaded once); audio never leaves the machine.',
+  'feature.browserUse.name': 'Browser',
+  'feature.browserUse.description': 'Lets the agent open a real Chromium browser: visit pages, click, fill forms, take screenshots and read console output. Useful for testing web apps and checking what a page actually shows.',
+  'feature.agentTeams.name': 'Agent Teams',
+  'feature.agentTeams.description': 'Experimental. Lets the agent start a small team of helper agents that share a task board and work on parts of a job in parallel. Uses more of the model and takes longer; best for large, splittable tasks.',
+  showDetails: 'Show details',
+  hideDetails: 'Hide details',
 }
 
 /** Simplified Chinese Features copy. */
@@ -61,9 +71,13 @@ export const featuresZh: Record<FeaturesLocaleKey, string> = {
   settingUp: '正在设置…',
   needsDownload: '需要一次性下载',
   'feature.voiceInput.name': '语音输入',
-  'feature.voiceInput.description': '使用本地语音模型说话代替打字。',
-  'feature.browserUse.name': '浏览器操作',
-  'feature.browserUse.description': '让代理驱动真实浏览器完成任务。',
+  'feature.voiceInput.description': '在发送按钮旁添加麦克风。说话后点击停止，文字会出现在输入框中供编辑后发送。语音由本机上的小型本地模型转写（约 240 MB，只下载一次），音频不会离开本机。',
+  'feature.browserUse.name': '浏览器',
+  'feature.browserUse.description': '允许代理打开真实的 Chromium 浏览器：访问页面、点击、填写表单、截图并读取控制台输出。适合测试网页应用，查看页面实际显示的内容。',
+  'feature.agentTeams.name': '代理团队',
+  'feature.agentTeams.description': '实验功能。允许代理启动一个小型助手团队，共享任务看板，并行处理任务的不同部分。会消耗更多模型用量、耗时更长，适合大型、可拆分的任务。',
+  showDetails: '显示详情',
+  hideDetails: '隐藏详情',
 }
 
 /** English Credits copy. */

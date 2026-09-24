@@ -84,7 +84,7 @@ describe('ui-settings-plexar apply', () => {
     expect(resolveSlotLabel(credits.options.label)).toBe('Credits')
   })
 
-  it('excludes the Plexar branding bundle from the Features rows and maps known bundles to friendly copy', async () => {
+  it('lists only known features: foundations, Plexar and unknown bundles get no toggle', async () => {
     const { ctx, slots, listBundles } = await benchSlots()
     declareRoot(slots)
     await ctx.plugin({ inject: [...inject], apply }).await()
@@ -96,18 +96,11 @@ describe('ui-settings-plexar apply', () => {
     await vi.waitFor(() => { expect(face.hooks.features.getSnapshot().status).toBe('ready') })
 
     const rows = face.hooks.features.getSnapshot().rows
-    expect(rows.map(row => row.packageName)).not.toContain('@plexar/dsh-plexar')
-    expect(rows.map(row => row.packageName)).toEqual(expect.arrayContaining([
-      '@deepseek-ai/dsh-experimental-voice-input-bundle', '@deepseek-ai/dsh-unknown-thing',
-    ]))
-    const voice = rows.find(row => row.packageName === '@deepseek-ai/dsh-experimental-voice-input-bundle')!
+    expect(rows.map(row => row.packageName)).toEqual(['@deepseek-ai/dsh-experimental-voice-input-bundle'])
+    const voice = rows[0]!
     expect(voice.name).toBe('Voice input')
-    expect(voice.description).toBe('Speak instead of typing, using an on-device speech model.')
-    expect(voice.needsDownload).toBe(true)
-    const other = rows.find(row => row.packageName === '@deepseek-ai/dsh-unknown-thing')!
-    // Unmapped bundles still get a friendly name, never the raw package id.
-    expect(other.name).not.toBe('@deepseek-ai/dsh-unknown-thing')
-    expect(other.name).toBe('Unknown Thing')
+    expect(voice.description).toContain('never leaves the machine')
+    expect(voice.needsDownload).toBe(false)
   })
 
   it('toggling a row calls pluginManager.setBundleEnabled with the row\'s package name', async () => {

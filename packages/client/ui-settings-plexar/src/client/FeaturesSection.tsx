@@ -1,10 +1,9 @@
 /**
- * Plexar Features section: a compact toggle list over the profile's optional
- * bundles. Each row shows a friendly name with a switch; the description is
- * only a hover tooltip (the `title` attribute), never a permanent expander.
- * The Plexar branding bundle never appears here — it is not a switchable
- * feature.
+ * Plexar Features section: a compact toggle list over the features users may
+ * switch (see KNOWN_FEATURE_BUNDLES). Each row shows a friendly name, a chevron
+ * that expands a plain-language description, and a switch.
  */
+import { useState } from 'react'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { FeaturesLocaleKey } from './locales.ts'
 import css from './FeaturesSection.module.css'
@@ -54,6 +53,15 @@ export type FeaturesSectionComponentProps =
 export function FeaturesSection({ t, useFeatures, ensure, setEnabled, openDownload }: FeaturesSectionComponentProps) {
   ensure()
   const state = useFeatures(value => value)
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
+  const toggleOpen = (name: string): void => {
+    setOpen((prev) => {
+      const next = new Set(prev)
+      if (next.has(name)) next.delete(name)
+      else next.add(name)
+      return next
+    })
+  }
 
   return (
     <div className={css.section}>
@@ -65,27 +73,39 @@ export function FeaturesSection({ t, useFeatures, ensure, setEnabled, openDownlo
       {state.status === 'ready' && state.rows.length > 0 && (
         <ul className={css.list}>
           {state.rows.map(row => (
-            <li key={row.packageName} className={css.row} title={row.description}>
-              <span className={css.name}>{row.name}</span>
-              {row.needsDownload ? (
-                <button type="button" className={css.downloadLink} onClick={openDownload}>
-                  {t('needsDownload')}
-                </button>
-              ) : row.busy ? (
-                <span className={css.busy}>{t('settingUp')}</span>
-              ) : (
+            <li key={row.packageName} className={css.item}>
+              <div className={css.row}>
                 <button
                   type="button"
-                  role="switch"
-                  aria-checked={row.enabled}
-                  aria-label={row.name}
-                  className={css.toggle}
-                  data-on={row.enabled ? 'true' : undefined}
-                  onClick={() => { setEnabled(row.packageName, !row.enabled) }}
+                  className={css.expander}
+                  aria-expanded={open.has(row.packageName)}
+                  aria-label={open.has(row.packageName) ? t('hideDetails') : t('showDetails')}
+                  onClick={() => { toggleOpen(row.packageName) }}
                 >
-                  <span className={css.thumb} />
+                  <span className={css.chevron} data-open={open.has(row.packageName) ? 'true' : undefined} aria-hidden="true">›</span>
+                  <span className={css.name}>{row.name}</span>
                 </button>
-              )}
+                {row.needsDownload ? (
+                  <button type="button" className={css.downloadLink} onClick={openDownload}>
+                    {t('needsDownload')}
+                  </button>
+                ) : row.busy ? (
+                  <span className={css.busy}>{t('settingUp')}</span>
+                ) : (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={row.enabled}
+                    aria-label={row.name}
+                    className={css.toggle}
+                    data-on={row.enabled ? 'true' : undefined}
+                    onClick={() => { setEnabled(row.packageName, !row.enabled) }}
+                  >
+                    <span className={css.thumb} />
+                  </button>
+                )}
+              </div>
+              {open.has(row.packageName) && <p className={css.details}>{row.description}</p>}
             </li>
           ))}
         </ul>

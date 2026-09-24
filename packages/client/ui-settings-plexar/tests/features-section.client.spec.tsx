@@ -51,13 +51,18 @@ describe('FeaturesSection', () => {
     expect(screen.getByText(featuresEn.empty)).toBeTruthy()
   })
 
-  it('renders a toggle row per feature with the description only as a hover title', () => {
+  it('renders a toggle per feature with its description collapsed behind a dropdown', () => {
     renderSection({ status: 'ready', rows: [OTHER_ROW] })
-    const row = screen.getByText('Unknown Thing').closest('li')!
-    expect(row.getAttribute('title')).toBe('A description.')
     expect(screen.queryByText('A description.')).toBeNull()
     const toggle = screen.getByRole('switch', { name: 'Unknown Thing' })
     expect(toggle.getAttribute('aria-checked')).toBe('true')
+    const expander = screen.getByRole('button', { name: featuresEn.showDetails })
+    expect(expander.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(expander)
+    expect(screen.getByText('A description.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: featuresEn.hideDetails }).getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: featuresEn.hideDetails }))
+    expect(screen.queryByText('A description.')).toBeNull()
   })
 
   it('toggling a row calls setEnabled with the package name and the flipped state', () => {

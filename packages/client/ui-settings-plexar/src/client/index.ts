@@ -29,7 +29,7 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { FeaturesSection } from './FeaturesSection.tsx'
 import type { FeaturesSectionInjected, FeatureRow, FeaturesState } from './FeaturesSection.tsx'
 import { CreditsSection } from './CreditsSection.tsx'
-import { KNOWN_FEATURE_BUNDLES, VOICE_INPUT_BUNDLE_NAME, featuresEn, featuresZh, creditsEn, creditsZh } from './locales.ts'
+import { KNOWN_FEATURE_BUNDLES, featuresEn, featuresZh, creditsEn, creditsZh } from './locales.ts'
 import type { FeaturesLocaleKey } from './locales.ts'
 
 export type { FeatureRow, FeaturesSectionInjected, FeaturesState } from './FeaturesSection.tsx'
@@ -120,7 +120,7 @@ class FeaturesController {
   private project(t: Translate): FeaturesState {
     if (this.read.status !== 'ready') return { status: this.read.status === 'loading' ? 'loading' : 'unavailable', rows: [] }
     const rows: FeatureRow[] = this.read.bundles
-      .filter(bundle => bundle.name !== PLEXAR_BUNDLE_NAME)
+      .filter(bundle => bundle.name !== PLEXAR_BUNDLE_NAME && bundle.name in KNOWN_FEATURE_BUNDLES)
       .map((bundle): FeatureRow => {
         const known = KNOWN_FEATURE_BUNDLES[bundle.name]
         return {
@@ -129,9 +129,9 @@ class FeaturesController {
           description: known === undefined ? '' : t(known.descriptionKey),
           enabled: bundle.enabled,
           busy: this.busy.has(bundle.name),
-          // Without a readiness Remote method, the voice-input bundle always
-          // routes through the Plugins page's own download flow when off.
-          needsDownload: bundle.name === VOICE_INPUT_BUNDLE_NAME && !bundle.enabled,
+          // The toggle alone switches voice input; its microphone prompts for the
+          // one-time model download when models are missing.
+          needsDownload: false,
         }
       })
     return { status: 'ready', rows }
