@@ -205,6 +205,11 @@ class FeaturesController {
 /** Project a Host {@link UpdateStatus} into the notice's render states. */
 function projectUpdateStatus(status: UpdateStatus): UpdateNoticeState {
   if (status.state === 'failed') return status.error === undefined ? { state: 'failed' } : { state: 'failed', error: status.error }
+  if (status.state === 'available') {
+    return status.local === undefined || status.remote === undefined
+      ? { state: 'available' }
+      : { state: 'available', current: status.local.slice(0, 7), latest: status.remote.slice(0, 7) }
+  }
   return { state: status.state }
 }
 

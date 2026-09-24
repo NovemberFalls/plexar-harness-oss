@@ -46,6 +46,8 @@ export interface UpdateStatus {
   readonly state: 'current' | 'available' | 'updating' | 'failed' | 'restart-required'
   /** Commit sha at the tip of the tracked branch on `origin`, once known. */
   readonly remote?: string
+  /** Commit sha the checkout is at, once known. */
+  readonly local?: string
   /** Tracked local branch name, once known. */
   readonly branch?: string
   /** Failure message, populated only when `state` is `'failed'`. */
@@ -157,12 +159,13 @@ export class PlexarUpdate extends TypertRemoteService {
     if (branch === undefined || branch === 'HEAD') return { state: 'current', checkedAt: Date.now() }
     const head = await runGit(this.root, ['rev-parse', 'HEAD'])
     const remote = await lsRemote(this.root, branch)
-    if (head === undefined || remote === undefined) return { state: 'current', branch, checkedAt: Date.now() }
-    if (remote === head) return { state: 'current', remote, branch, checkedAt: Date.now() }
+    if (head === undefined) return { state: 'current', branch, checkedAt: Date.now() }
+    if (remote === undefined) return { state: 'current', local: head, branch, checkedAt: Date.now() }
+    if (remote === head) return { state: 'current', local: head, remote, branch, checkedAt: Date.now() }
     // A remote commit the checkout already contains is not an update (local is ahead or equal).
     const ancestor = await runGit(this.root, ['merge-base', '--is-ancestor', remote, 'HEAD'])
-    if (ancestor !== undefined) return { state: 'current', remote, branch, checkedAt: Date.now() }
-    return { state: 'available', remote, branch, checkedAt: Date.now() }
+    if (ancestor !== undefined) return { state: 'current', local: head, remote, branch, checkedAt: Date.now() }
+    return { state: 'available', local: head, remote, branch, checkedAt: Date.now() }
   }
 
   /**

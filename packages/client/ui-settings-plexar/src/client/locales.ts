@@ -24,7 +24,7 @@ export type FeaturesLocaleKey =
 
 /** Locale keys the sidebar update notice renders. */
 export type UpdateLocaleKey =
-  | 'available' | 'updateButton' | 'updating' | 'restartButton' | 'failed'
+  | 'available' | 'versions' | 'updateButton' | 'updating' | 'restartButton' | 'failed'
 
 /** Locale keys the Credits section renders. */
 export type CreditsLocaleKey =
@@ -120,6 +120,7 @@ export const featuresZh: Record<FeaturesLocaleKey, string> = {
 /** English sidebar update notice copy. */
 export const updateEn: Record<UpdateLocaleKey, string> = {
   available: 'Update available',
+  versions: '{current} → {latest}',
   updateButton: 'Update',
   updating: 'Updating…',
   restartButton: 'Restart to finish',
@@ -129,6 +130,7 @@ export const updateEn: Record<UpdateLocaleKey, string> = {
 /** Simplified Chinese sidebar update notice copy. */
 export const updateZh: Record<UpdateLocaleKey, string> = {
   available: '有可用更新',
+  versions: '{current} → {latest}',
   updateButton: '更新',
   updating: '正在更新…',
   restartButton: '重启以完成',

@@ -9,7 +9,8 @@ import { updateEn } from '../src/client/locales.ts'
 
 afterEach(cleanup)
 
-const t = (key: keyof typeof updateEn) => updateEn[key]
+const t = (key: keyof typeof updateEn, params: Record<string, string> = {}) =>
+  updateEn[key].replace(/\{(\w+)\}/g, (_, name: string) => params[name] ?? '')
 
 function renderNotice(status: UpdateNoticeState, wide: boolean, overrides: Partial<UpdateNoticeComponentProps> = {}) {
   const apply = vi.fn()
@@ -37,6 +38,11 @@ describe('UpdateNotice', () => {
     expect(screen.getByText(updateEn.available)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: updateEn.updateButton }))
     expect(apply).toHaveBeenCalled()
+  })
+
+  it('shows the current and latest versions when both are known', () => {
+    renderNotice({ state: 'available', current: 'b1adc92', latest: '7f2340b' }, true)
+    expect(screen.getByText('b1adc92 → 7f2340b')).toBeTruthy()
   })
 
   it('shows an updating pill with no interactive button', () => {

@@ -9,7 +9,8 @@ import css from './UpdateNotice.module.css'
 
 /** The states {@link UpdateNotice} renders explicitly; `'current'` renders nothing. */
 export type UpdateNoticeState =
-  | { readonly state: 'available' }
+  /** `current` and `latest` are short commit ids of the checkout and of `origin`'s tip. */
+  | { readonly state: 'available'; readonly current?: string; readonly latest?: string }
   | { readonly state: 'updating' }
   | { readonly state: 'restart-required' }
   | { readonly state: 'failed'; readonly error?: string }
@@ -66,7 +67,12 @@ export function UpdateNotice({ t, wide, useStatus, apply, restart }: UpdateNotic
   if (status.state === 'available') {
     return (
       <div className={css.pill} data-state="available">
-        <span className={css.label}>{t('available')}</span>
+        <div className={css.text}>
+          <span className={css.label}>{t('available')}</span>
+          {status.current !== undefined && status.latest !== undefined && (
+            <span className={css.versions}>{t('versions', { current: status.current, latest: status.latest })}</span>
+          )}
+        </div>
         <button type="button" className={css.action} onClick={apply}>{t('updateButton')}</button>
       </div>
     )
