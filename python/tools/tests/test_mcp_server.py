@@ -24,15 +24,15 @@ from plexar_tools._serve import _post
 from plexar_tools._serve._extract import (MAX_INDEXED_CHARS_PER_FILE,
                                           _extract_text, _sniff)
 from plexar_tools.office import xlsx_bytes
-from plexar_tools.tools import (CONVERT_DOCUMENT, FIND_IN_FILE, QUERY_SHEET,
-                                READ_FILE, Registry, ToolCall)
+from plexar_tools.tools import (CONVERT_DOCUMENT, CREATE_DOCUMENT, FIND_IN_FILE,
+                                QUERY_SHEET, READ_FILE, Registry, ToolCall)
 
 TOOLS_ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = TOOLS_ROOT / "src"
 PACKAGE = SRC / "plexar_tools"
 FIXTURES = pathlib.Path(__file__).resolve().parent / "fixtures"
 NAMES = ["read_file", "find_in_file", "query_sheet", "convert_document",
-         "extract_document"]
+         "extract_document", "create_document"]
 
 
 class Server:
@@ -133,6 +133,7 @@ DESCRIPTION_SHA256 = {
     "query_sheet": "340171b8ab88eb7827db002d5eeef65d96bdbd2d24ba6a156e13b209e6930303",
     "convert_document": "a64057af268cf291d60c64b99be45533ab5420b512e095c8555257a4421e6677",
     "extract_document": "e7f8e4c54be17e78415a1f4c0bb3d6b1bfa4838fab2cf3c8bb6de764f2739cdf",
+    "create_document": "c7944afba5a6e80e53486ad03d289cb7e26021066eb0193638dd3a4b16ad1259",
 }
 
 
@@ -148,21 +149,30 @@ def test_initialize_answers_the_pinned_server_info():
     assert running.close() == 0
 
 
-def test_tools_list_is_exactly_five_tools_with_chats_texts(server):
+def test_tools_list_is_exactly_six_tools_with_chats_texts(server):
     tools = server.request("tools/list")["result"]["tools"]
     assert [t["name"] for t in tools] == NAMES
     by_name = {t["name"]: t for t in tools}
-    for tool in (READ_FILE, FIND_IN_FILE, QUERY_SHEET, CONVERT_DOCUMENT):
+    for tool in (READ_FILE, FIND_IN_FILE, QUERY_SHEET, CONVERT_DOCUMENT,
+                 CREATE_DOCUMENT):
         listed = by_name[tool.name]
         assert listed["description"] == tool.description
         for key, schema in tool.parameters["properties"].items():
             assert listed["inputSchema"]["properties"][key] == schema
-        assert set(tool.parameters["required"]) < set(listed["inputSchema"]["required"])
+        assert set(tool.parameters["required"]) <= set(listed["inputSchema"]["required"])
     for name in ("read_file", "find_in_file", "query_sheet"):
         assert "document" in by_name[name]["inputSchema"]["required"]
         assert "file" not in by_name[name]["inputSchema"]["properties"]
     for name in ("convert_document", "extract_document"):
         assert "file" in by_name[name]["inputSchema"]["required"]
+    create = by_name["create_document"]["inputSchema"]
+    assert create["required"] == CREATE_DOCUMENT.parameters["required"]
+    assert create["properties"]["sources"] == {
+        "type": "object",
+        "additionalProperties": {
+            "type": "object", "required": ["data_base64"],
+            "properties": {"media_type": {"type": "string"},
+                           "data_base64": {"type": "string"}}}}
     digests = {t["name"]: hashlib.sha256(t["description"].encode()).hexdigest()
                for t in tools}
     assert digests == DESCRIPTION_SHA256
@@ -198,7 +208,9 @@ def test_no_schema_names_an_owner_concept(server):
             {"properties": {"file_id": 0, "to": 0, "name": 0, "source": 0, "start": 0,
                             "length": 0, "query": 0, "row": 0, "headings": 0,
                             "sheet": 0}}, []))
-        assert extra <= {"file", "document", "media_type", "data_base64", "text"}
+        extra -= set(_property_names(CREATE_DOCUMENT.parameters, []))
+        assert extra <= {"file", "document", "media_type", "data_base64", "text",
+                         "sources"}
 
 
 # ── 3. parity ──────────────────────────────────────────────────────────────
@@ -222,6 +234,8 @@ def test_extract_equals_chats_upload_extraction(server, name, body):
     text, state, reason = _extract_text(body, name, _sniff(body, name))
     assert result["structuredContent"]["extra"] == {
         "text": text, "state": state, "reason": reason,
+        "convertible": office.kind_of(name) in office.READERS,
+        "sniffed": _sniff(body, name),
         "kind": "ok" if state == "indexed" else state}
     assert result["content"][0]["text"] == text
     assert result["isError"] is (state != "indexed")
@@ -286,11 +300,15 @@ def test_couldnt_read_is_chats_extraction_refusal(server):
     assert corrupt["isError"] is True
     assert corrupt["structuredContent"]["extra"] == {
         "text": "", "state": "not_extractable",
-        "reason": "the .xlsx file could not be read", "kind": "not_extractable"}
+        "reason": "the .xlsx file could not be read", "convertible": True,
+        "sniffed": _sniff(b"PK\x03\x04 not a zip", "broken.xlsx"),
+        "kind": "not_extractable"}
     garbled = _extract_over_mcp(server, "notes.txt", b"\xff\xfe\xfa bad")
     assert garbled["structuredContent"]["extra"] == {
         "text": "", "state": "failed",
-        "reason": "the file is not valid UTF-8 text", "kind": "failed"}
+        "reason": "the file is not valid UTF-8 text", "convertible": True,
+        "sniffed": _sniff(b"\xff\xfe\xfa bad", "notes.txt"),
+        "kind": "failed"}
 
 
 def test_found_nothing_is_an_ok_fact(server):

@@ -1,7 +1,7 @@
 """Host-free tools shared with Chat over MCP (chat-DEC-397).
 
-Exposes exactly four tools: `read_file`, `find_in_file`, `query_sheet`,
-`convert_document`. Each receives only bytes/text and arguments; none of
+Exposes exactly five tools: `read_file`, `find_in_file`, `query_sheet`,
+`convert_document`, `create_document`. Each receives only bytes/text and arguments; none of
 them import a user, store, bucket, R2, conversation, sub, App, or
 chat.api/chat.store concept. Ownership resolution stays in the consumer.
 """
@@ -14,6 +14,7 @@ from ._contract import (
     ToolResult,
 )
 from ._convert import CONVERT_DOCUMENT
+from ._document import CREATE_DOCUMENT
 from ._findfile import CONTEXT as FIND_CONTEXT
 from ._findfile import FIND_IN_FILE
 from ._findfile import MAX_HITS as FIND_MAX_HITS
@@ -44,4 +45,5 @@ __all__ = [
     "FIND_IN_FILE",
     "QUERY_SHEET",
     "CONVERT_DOCUMENT",
+    "CREATE_DOCUMENT",
 ]

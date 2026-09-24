@@ -10,15 +10,17 @@ Methods: ``initialize``, ``notifications/initialized``, ``ping``, ``tools/list``
 argument is missing or malformed is -32602.
 
 Tools, in order: ``read_file``, ``find_in_file``, ``query_sheet``,
-``convert_document``, ``extract_document``. The first four keep Chat's
-description and argument schema verbatim; `read_file`, `find_in_file` and
+``convert_document``, ``extract_document``, ``create_document``. Chat's tools
+keep Chat's description and argument schema verbatim; `read_file`, `find_in_file` and
 `query_sheet` add a required `document` ({name, text}: the text
 `extract_document` returned at upload), `convert_document` and
-`extract_document` a required `file` ({name, media_type?, data_base64}).
+`extract_document` a required `file` ({name, media_type?, data_base64}), and
+`create_document` an optional `sources` (file name -> {media_type?,
+data_base64}) holding the files its image blocks name.
 
 A `tools/call` result is ``{"content": [{"type": "text", "text": content}],
 "isError": not ok, "structuredContent": {"ok", "content", "detail", "extra"}}``,
-the `ToolResult` fields verbatim; `convert_document` adds
+the `ToolResult` fields verbatim; `convert_document` and `create_document` add
 ``structuredContent.output = {"name", "media_type", "data_base64"}``.
 """
 
@@ -32,7 +34,7 @@ import sys
 from typing import Any, BinaryIO
 
 from .tools import CONVERT_DOCUMENT, FIND_IN_FILE, QUERY_SHEET, READ_FILE
-from .tools import Registry, ToolCall, ToolResult
+from .tools import CREATE_DOCUMENT, Registry, ToolCall, ToolResult
 from ._serve import _post
 
 PROTOCOL_VERSION = "2025-06-18"
@@ -53,13 +55,24 @@ FILE_SCHEMA: dict[str, Any] = {
     },
 }
 
+SOURCES_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": {
+        "type": "object",
+        "required": ["data_base64"],
+        "properties": {"media_type": {"type": "string"},
+                       "data_base64": {"type": "string"}},
+    },
+}
+
 EXTRACT_DESCRIPTION = (
     "Extract a file's text exactly as Plexar Chat stores it at upload. Returns "
     "the text, the extraction state (indexed, not_extractable or failed) and "
     "the reason when there is no text."
 )
 
-_REGISTRY = Registry((READ_FILE, FIND_IN_FILE, QUERY_SHEET, CONVERT_DOCUMENT))
+_REGISTRY = Registry((READ_FILE, FIND_IN_FILE, QUERY_SHEET, CONVERT_DOCUMENT,
+                      CREATE_DOCUMENT))
 _TEXT_TOOLS = {READ_FILE.name: _post.read, FIND_IN_FILE.name: _post.find,
                QUERY_SHEET.name: _post.query}
 
@@ -100,6 +113,11 @@ def tool_list() -> list[dict[str, Any]]:
     tools.append({"name": "extract_document", "description": EXTRACT_DESCRIPTION,
                   "inputSchema": {"type": "object", "required": ["file"],
                                   "properties": {"file": copy.deepcopy(FILE_SCHEMA)}}})
+    create_schema = copy.deepcopy(CREATE_DOCUMENT.parameters)
+    create_schema["properties"]["sources"] = copy.deepcopy(SOURCES_SCHEMA)
+    tools.append({"name": CREATE_DOCUMENT.name,
+                  "description": CREATE_DOCUMENT.description,
+                  "inputSchema": create_schema})
     return tools
 
 
@@ -127,6 +145,26 @@ def _file(arguments: dict[str, Any]) -> tuple[str, bytes]:
     return given["name"], body
 
 
+def _sources(arguments: dict[str, Any]) -> dict[str, bytes]:
+    given = arguments.get("sources", {})
+    if not isinstance(given, dict):
+        raise _BadParams("sources must be an object keyed by file name")
+    out: dict[str, bytes] = {}
+    for named, entry in given.items():
+        if not (isinstance(entry, dict) and isinstance(entry.get("data_base64"), str)):
+            raise _BadParams(f"sources[{named!r}] must be an object with string data_base64")
+        try:
+            out[named] = base64.b64decode(entry["data_base64"], validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise _BadParams(f"sources[{named!r}].data_base64 is not base64: {exc}") from exc
+    return out
+
+
+def _encoded(generated: Any) -> dict[str, str]:
+    return {"name": generated.name, "media_type": generated.declared_type,
+            "data_base64": base64.b64encode(generated.body).decode("ascii")}
+
+
 def _structured(result: ToolResult) -> dict[str, Any]:
     return {"ok": result.ok, "content": result.content, "detail": result.detail,
             "extra": result.extra}
@@ -136,13 +174,23 @@ def call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     """Run one tool and build the `tools/call` result.
 
     @param name: The tool name.
-    @param arguments: The call arguments, including `document` or `file`.
+    @param arguments: The call arguments, including `document`, `file` or `sources`.
     @returns: The MCP `CallToolResult` object.
-    @raises _BadParams: When `document`/`file` is missing or malformed.
+    @raises _BadParams: When `document`/`file`/`sources` is missing or malformed.
     """
     output = None
     if name == "extract_document":
         result = _post.extract(*_file(arguments))
+    elif name == CREATE_DOCUMENT.name:
+        sources = _sources(arguments)
+        model_args = {k: v for k, v in arguments.items() if k != "sources"}
+        result = _REGISTRY.run(ToolCall(index=0, id="", name=name,
+                                        arguments=json.dumps(model_args)))
+        generated = None
+        if result.ok:
+            result, generated = _post.create(result, sources)
+        if generated is not None:
+            output = _encoded(generated)
     else:
         model_args = {k: v for k, v in arguments.items()
                       if k not in ("document", "file")}
@@ -156,9 +204,7 @@ def call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         elif result.ok and loaded is not None:
             result, generated = _post.convert(result, *loaded)
             if generated is not None:
-                output = {"name": generated.name,
-                          "media_type": generated.declared_type,
-                          "data_base64": base64.b64encode(generated.body).decode("ascii")}
+                output = _encoded(generated)
     structured = _structured(result)
     if output is not None:
         structured["output"] = output

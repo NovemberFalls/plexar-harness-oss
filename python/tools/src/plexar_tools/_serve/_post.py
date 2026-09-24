@@ -16,13 +16,17 @@ Differences from Chat, all decided under chat-DEC-397:
 * `read_file`'s substitution disclosure compares `source` with the document name
   and its stem only; the file id is Chat's and never reaches the server.
   `extra.read_span` carries `start`, `end`, `total` and no `file_id`.
+* `create_document` stores nothing and resolves no file: pictures come from
+  the caller's `sources` (file name -> bytes), and success says
+  ``Created {name}, a {EXT} file, {n} bytes.`` with `extra.literal_markup`
+  carrying the count Chat's `_markup_note` reads.
 * `convert_document` stores nothing, so success says
   ``Converted to {name}, a {EXT} file, {n} bytes.`` and returns the bytes to the
   caller; Chat writes its own attached/refusal wording after storing.
 
 Every result carries `extra.kind`, one of ``ok``, ``no_match``, ``bound``,
-``failed``, ``not_extractable``, as a machine tag that never changes `content` or
-`detail`. Argument refusals from the tool modules carry no `kind`.
+``failed``, ``not_extractable``, ``missing_image``, as a machine tag that
+never changes `content` or `detail`. Argument refusals from the tool modules carry no `kind`.
 """
 
 from __future__ import annotations
@@ -44,6 +48,7 @@ from ._sheet import _header_row
 OK = "ok"
 NO_MATCH = "no_match"
 BOUND = "bound"
+MISSING_IMAGE = "missing_image"
 
 
 def _tagged(result: ToolResult, kind: str, **extra: Any) -> ToolResult:
@@ -61,14 +66,19 @@ def extract(name: str, body: bytes) -> ToolResult:
     @param name: The file's display name; its suffix selects the reader.
     @param body: The file's bytes.
     @returns: `ok` is true only for state ``indexed``; `content` is the stored
-        text; `extra` holds `text`, `state`, `reason` exactly as Chat stores them.
+        text; `extra` holds `text`, `state`, `reason` exactly as Chat stores them,
+        `sniffed` (`_sniff`'s value, Chat's `FileRecord.sniffed_type`) and
+        `convertible` (Chat's `office.kind_of(name) in office.READERS` check).
     """
-    text, state, reason = _extract_text(body, name, _sniff(body, name))
+    sniffed = _sniff(body, name)
+    text, state, reason = _extract_text(body, name, sniffed)
     detail = (f"extracted {name} — {len(text)} characters" if state == INDEXED
               else f"no text for {name} — {reason}")
     return ToolResult(name="extract_document", content=text,
                       ok=state == INDEXED, detail=detail,
                       extra={"text": text, "state": state, "reason": reason,
+                             "convertible": office.kind_of(name) in office.READERS,
+                             "sniffed": sniffed,
                              "kind": OK if state == INDEXED else state})
 
 
@@ -361,3 +371,71 @@ def convert(result: ToolResult, name: str, body: bytes
         content=(f"Converted to {generated.name}, a {suffix.upper()} file, "
                  f"{generated.size} bytes."),
         detail=f"converted to {generated.name}"), generated
+
+
+def create(result: ToolResult, sources: dict[str, bytes]
+           ) -> tuple[ToolResult, office.Generated | None]:
+    """The create arm of `App._attach_generated`, minus the store.
+
+    A spec without pictures was built by the tool module; a spec with pictures
+    comes back as `extra.compose` and is built here from the caller's
+    `sources`, keyed by the file name each image block names.
+
+    @param result: The validated `create_document` result.
+    @param sources: File name -> bytes for every file the spec references.
+    @returns: The result and the produced file, or `None` when nothing was produced.
+    """
+    extra = result.extra or {}
+    generated = extra.get("file")
+    compose = extra.get("compose")
+    if generated is None and compose is None:
+        return result, None
+    if compose is not None:
+        spec = dict(compose.get("spec") or {})
+        wanted = {str(b.get("source") or "")
+                  for b in (office.image_refs(spec.get("blocks"))
+                            + office.furniture_refs(spec))}
+        documents: dict[str, Any] = {}
+        for named in sorted(wanted):
+            body = sources.get(named)
+            if body is None:
+                known = ", ".join(sorted(sources)) or "none"
+                return _refuse(
+                    result,
+                    f"There is no file {named} in this conversation, so "
+                    f"nothing was created. The files here are: {known}. "
+                    f"Use one of those as the image source and send it "
+                    f"again — do NOT tell the user their file is missing.",
+                    "no file — a source is missing", MISSING_IMAGE), None
+            try:
+                documents[named] = office.read(body, named)
+            except Exception:  # noqa: BLE001 - Chat's own boundary, same sentence
+                return _refuse(
+                    result,
+                    f"{named} could not be read, so its pictures "
+                    f"could not be re-used and no file was created.",
+                    "no file — a source could not be read", MISSING_IMAGE), None
+        try:
+            spec["blocks"] = office.resolve_images(spec.get("blocks"), documents)
+            spec = office.resolve_furniture(spec, documents)
+        except office.MissingImage as exc:
+            return _refuse(
+                result,
+                f"That document could not be assembled: {exc}. No file was "
+                f"created — check the image numbers against the file's own "
+                f"text and send it again.",
+                "no file — an image reference did not resolve", MISSING_IMAGE), None
+        try:
+            generated = office.build(compose.get("kind"), compose.get("name"), spec)
+        except Exception:  # noqa: BLE001 - Chat's own boundary, same sentence
+            return _refuse(
+                result, "That document could not be built and no file was created.",
+                "no file — build failed", FAILED), None
+    suffix = (generated.name.rsplit(".", 1)[-1].lower()
+              if "." in generated.name else "")
+    return _replace(
+        result, ok=True,
+        extra={"literal_markup": extra.get("literal_markup", 0), "kind": OK},
+        content=(f"Created {generated.name}, a {suffix.upper()} file, "
+                 f"{generated.size} bytes."),
+        detail=f"created {generated.name}"), generated
