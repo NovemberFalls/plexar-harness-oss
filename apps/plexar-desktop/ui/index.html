@@ -14,25 +14,123 @@
     p { margin: 0; color: var(--dim); max-width: 560px; }
     .error { color: #ff9b8a; }
     code { background: #262a30; padding: 2px 6px; border-radius: 4px; color: var(--text); }
+
+    .card {
+      display: none;
+      width: 320px;
+      background: rgba(38, 42, 48, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 18px;
+      padding: 28px 26px;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+    }
+    .card.visible { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+    .card h1 { font-size: 19px; }
+    .card p.hint { color: var(--dim); font-size: 13px; margin: 0; }
+    .card input {
+      width: 100%;
+      box-sizing: border-box;
+      background: #1b1e23;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      padding: 10px 12px;
+      color: var(--text);
+      font: inherit;
+    }
+    .card input:focus { outline: 1px solid var(--orange); }
+    .card button {
+      width: 100%;
+      background: linear-gradient(90deg, var(--orange-deep), var(--orange));
+      border: none;
+      border-radius: 8px;
+      padding: 10px 12px;
+      color: #1b1e23;
+      font-weight: 600;
+      font: inherit;
+      cursor: pointer;
+    }
+    .card button:disabled { opacity: .6; cursor: default; }
+    .card a { color: var(--orange); text-decoration: none; font-size: 13px; }
+    .card a:hover { text-decoration: underline; }
+    .card .signin-error { color: #ff9b8a; font-size: 13px; margin: 0; min-height: 1.2em; }
+    main.hidden-spinner img, main.hidden-spinner > h1, main.hidden-spinner > p#status { display: none; }
   </style>
 </head>
 <body>
-  <main>
+  <main id="main">
     <img class="spin" src="mark.png" width="96" height="96" alt="">
     <h1>Plexar Harness</h1>
     <p id="status">Waking the harness…</p>
+
+    <form class="card" id="signin-card" autocomplete="off">
+      <img src="mark.png" width="48" height="48" alt="">
+      <h1>Sign in to Plexar</h1>
+      <input id="signin-key" type="password" placeholder="Your Plexar key (plx_…)" autocomplete="off" spellcheck="false">
+      <button id="signin-submit" type="submit">Sign in</button>
+      <p class="signin-error" id="signin-error"></p>
+      <a id="signin-get-key" href="#">Get your key</a>
+    </form>
   </main>
   <script>
+    const mainEl = document.getElementById('main');
     const status = document.getElementById('status');
-    const logo = document.querySelector('img');
+    const logo = document.querySelector('img.spin');
+    const card = document.getElementById('signin-card');
+    const keyInput = document.getElementById('signin-key');
+    const submitButton = document.getElementById('signin-submit');
+    const signinError = document.getElementById('signin-error');
     const HINTS = {
       key_missing: 'Save your key with <code>setx PLEXAR_HARNESS_KEY "&lt;your key&gt;"</code>, then reopen the app. No key yet? Ask your Plexar admin.',
       profile_install_failed: 'Run <code>packages/bundle/plexar/profiles/install.ps1</code> once, then reopen the app.',
       node_too_old: 'Install Node 22.19 or newer, then reopen the app.',
     };
     const escape = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+
+    document.getElementById('signin-get-key').addEventListener('click', (event) => {
+      event.preventDefault();
+      window.__TAURI__.core.invoke('open_portal');
+    });
+
+    card.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const key = keyInput.value;
+      submitButton.disabled = true;
+      signinError.textContent = '';
+      try {
+        await window.__TAURI__.core.invoke('sign_in', { key });
+        // Success: the field is cleared immediately so the key never lingers on screen, and the
+        // status poll below takes over once the Host reports its URL.
+        keyInput.value = '';
+        card.classList.remove('visible');
+        mainEl.classList.remove('hidden-spinner');
+      } catch (message) {
+        keyInput.value = '';
+        signinError.textContent = String(message);
+      } finally {
+        submitButton.disabled = false;
+      }
+    });
+
+    function showCard(message) {
+      // Polling calls this repeatedly; only the first call (or a new startup message) may set the
+      // text, so an error from the Sign in button is not wiped by the next poll.
+      if (card.classList.contains('visible') && !message) return;
+      logo.classList.remove('spin');
+      mainEl.classList.add('hidden-spinner');
+      card.classList.add('visible');
+      if (message) signinError.textContent = message;
+      keyInput.focus();
+    }
+
     async function poll() {
-      const { error } = await window.__TAURI__.core.invoke('host_status');
+      const { error, needsSignin, signinMessage } = await window.__TAURI__.core.invoke('host_status');
+      if (needsSignin) {
+        showCard(signinMessage);
+        setTimeout(poll, 300);
+        return;
+      }
       if (error) {
         logo.classList.remove('spin');
         const code = (error.match(/^error (\w+):/) || [])[1];
