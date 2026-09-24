@@ -10,6 +10,9 @@
 - insert:
     - id: ui-brand-plexar
       name: '@plexar/dsh-client-ui-brand'
+    # Settings > Features (on/off toggles) and Settings > Credits.
+    - id: ui-settings-plexar
+      name: '@plexar/dsh-client-ui-settings-plexar'
 # Chat-first: the harness chooses the agent preset (Standard by default); users
 # never pick toolsets. Hides the hero preset menu and the General-settings row.
 - id: ui-agent-preset
@@ -19,3 +22,11 @@
 # plugin tool (tool-plugin-manager) stays off.
 - id: plugin-manager
   disabled: false
+# Features replaces the raw plugin views: no Plugins sidebar page, no Built-in plugins
+# settings page. The plugin-manager Host service stays on for the Features toggles.
+- id: ui-plugin-manager
+  disabled: true
+- id: ui-settings-plugin-inventory
+  disabled: true
+- id: ui-settings-plugins
+  disabled: true

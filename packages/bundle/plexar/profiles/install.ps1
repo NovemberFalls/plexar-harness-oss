@@ -15,6 +15,7 @@ foreach ($p in $profiles.Keys) {
   Invoke-Dsh plugin --profile $p add "link:$bundle" | Out-Null
   if ($p -eq 'plexar-web') {
     Invoke-Dsh plugin --profile $p add "link:$brand" | Out-Null
+    Invoke-Dsh plugin --profile $p add "link:$root/packages/client/ui-settings-plexar" | Out-Null
     # Speech to text: local SenseVoice recognizer + composer microphone button.
     Invoke-Dsh plugin --profile $p add "link:$voice" | Out-Null
   }
