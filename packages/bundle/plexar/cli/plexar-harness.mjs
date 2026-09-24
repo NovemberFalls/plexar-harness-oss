@@ -547,7 +547,7 @@ class App {
     }
     // `-p` has no one to ask: refuse, so a one-shot run never writes past the sandbox unattended.
     if (!this.rl) return reject();
-    process.stdout.write(`\n${style.yellow('?')} ${style.bold(`Allow ${title}?`)}\n`);
+    process.stdout.write(`\n${style.yellow('!')} ${style.bold(`Allow ${title}?`)}\n`);
     options.forEach((o, i) => process.stdout.write(`  ${style.bold(String(i + 1))}. ${o.name}\n`));
     // A line typed ahead of the prompt answers it; closed input can no longer answer, so it refuses.
     if (this.queue.length > 0) {

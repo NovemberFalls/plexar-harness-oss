@@ -45,7 +45,10 @@
       You are Plexar, a coding agent running on a self-hosted {{model}} model.
       Work in the repository you are given. Prefer reading files and running
       commands over guessing.
-    personaSuffix: Your working directory is {{cwd}}.
+    personaSuffix: !!js >-
+      'Your working directory is {{cwd}}.' + (process.platform === 'win32' && process.env.PLEXAR_WIN_BASH !== '0'
+        ? ' This is Windows with Git Bash: use the bash tool for shell work (POSIX syntax; paths like /c/Code/x or C:/Code/x) and the pwsh tool only for Windows-specific tasks such as the registry, services, or PowerShell modules.'
+        : '')
 
 # ---- DeepSeek-cloud rows: off. Nothing in base injects these services. -------
 - id: llm-deepseek
@@ -96,13 +99,14 @@
 # Base disables tool-bash on win32 because its executors are POSIX-only. This
 # group mounts a Git Bash executor (sandboxed like pwsh) and a second bash tool
 # behind an isolated `shell`, so the pwsh tool keeps the pwsh executor.
-# Opt-in (PLEXAR_WIN_BASH=1): MSYS bash cannot start under the Windows sandbox
-# token (NtCreateDirectoryObject 0xC0000022), so it only works in full-access.
+# On by default (PLEXAR_WIN_BASH=0 turns it off). MSYS bash cannot start under
+# the Windows sandbox token (NtCreateDirectoryObject 0xC0000022); the executor
+# reports that as a sandbox denial, so the tool asks before running unconfined.
 - insert:
     - id: plexar-win-bash
       name: cordis:group
       group: true
-      disabled: !!js process.platform !== 'win32' || process.env.PLEXAR_WIN_BASH !== '1'
+      disabled: !!js process.platform !== 'win32' || process.env.PLEXAR_WIN_BASH === '0'
       isolate:
         shell: true
       config:
