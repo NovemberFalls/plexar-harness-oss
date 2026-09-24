@@ -15,6 +15,7 @@ import { explain } from './errors.mjs';
 import { attention, header } from './logo.mjs';
 import { Renderer, style } from './render.mjs';
 import { MODES, isTrusted, load, save } from './settings.mjs';
+import { runUpdate, updateNotice } from './update.mjs';
 import { Composer } from './tui/composer.mjs';
 import { pushKeys, startKeys, stopKeys } from './tui/keys.mjs';
 import { select } from './tui/select.mjs';
@@ -86,6 +87,7 @@ const HELP = `Usage: plexar-harness [options] [prompt]
   plexar-harness --resume <id>  resume a session by id
   plexar-harness export <id>    print a session as text
   plexar-harness acp            run the ACP profile on stdio (for Plexar Studio)
+  plexar-harness update         pull the latest harness, reinstall, rebuild
 
 Options:
   -p, --print         run one turn non-interactively and exit
@@ -179,6 +181,7 @@ class App {
     this.interactive = !args.print;
     this.tty = this.interactive && process.stdin.isTTY && process.stdout.isTTY;
     this.settings = load();
+    this.updateNotice = this.interactive ? updateNotice(this.settings, save) : undefined;
     this.workspace = args.cwd ?? process.cwd();
     // The preset last applied to the open session (none yet), and the one the user has selected.
     this.mode = undefined;
@@ -310,7 +313,10 @@ class App {
       cwd: this.runtime.workspace,
     });
     const hint = this.tty ? '' : style.dim('  /help for commands · shift+tab cycles permissions · ctrl-c cancels a turn\n\n');
-    process.stdout.write(`${this.tty ? CLEAR : ''}${out}${hint}`);
+    const notice = this.updateNotice ? `  ${fg(PALETTE.orange, this.updateNotice)}
+
+` : '';
+    process.stdout.write(`${this.tty ? CLEAR : ''}${out}${notice}${hint}`);
   }
 
   /** Folder-trust gate, asked once per folder (or parent) and remembered in the settings file. */
@@ -618,6 +624,7 @@ function runExport(argv) {
 }
 
 if (process.argv[2] === 'export') runExport(process.argv.slice(3));
+if (process.argv[2] === 'update') process.exit(runUpdate());
 if (process.argv[2] === 'acp') {
   const { launchAcp } = await import('./acp-launch.mjs');
   await launchAcp(process.argv.slice(3));

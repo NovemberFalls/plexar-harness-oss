@@ -1,5 +1,5 @@
 /**
- * Client settings: trusted folders and the last permission mode. Stored in `PLEXAR_HARNESS_SETTINGS`,
+ * Client settings: trusted folders, the last permission mode, and the last update check. Stored in `PLEXAR_HARNESS_SETTINGS`,
  * else `~/.dsh/plexar-harness.json`. A missing or unreadable file reads as defaults; the client never fails on it.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -15,11 +15,12 @@ export const MODES = [
   { id: 'full-access', env: 'danger-full-access', label: 'full access', hint: 'never asks; no sandbox' },
 ];
 
-/** @returns {{trusted: string[], mode: string}} */
+/** @returns {{trusted: string[], mode: string, update?: {checkedAt: number, branch: string, remote: string}}} */
 export function load() {
   try {
     const data = JSON.parse(readFileSync(FILE, 'utf8'));
-    return { trusted: Array.isArray(data.trusted) ? data.trusted : [], mode: typeof data.mode === 'string' ? data.mode : 'auto-edit' };
+    const update = data.update && typeof data.update.remote === 'string' && typeof data.update.checkedAt === 'number' ? data.update : undefined;
+    return { trusted: Array.isArray(data.trusted) ? data.trusted : [], mode: typeof data.mode === 'string' ? data.mode : 'auto-edit', ...update ? { update } : {} };
   } catch (error) {
     // Absent on first run, or hand-edited into invalid JSON: both mean defaults.
     if (error.code !== 'ENOENT') process.stderr.write(`plexar-harness: ignoring ${FILE}: ${error.message}\n`);

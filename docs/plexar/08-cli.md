@@ -31,6 +31,7 @@ plexar-harness -c             resume the newest session in this folder
 plexar-harness --resume <id>  resume a session by id
 plexar-harness export <id>    print a session as text (09-session-export.md)
 plexar-harness acp            run the ACP profile on stdio for Plexar Studio (07-studio-api-contract.md, "Launch")
+plexar-harness update         pull the latest harness, reinstall, rebuild
 ```
 
 | Flag | Effect |
@@ -118,6 +119,12 @@ Permission requests (`session/request_permission`) list the harness's options by
 |---|---|
 | `0` | Interactive session ended normally, or `-p` finished with `end_turn` |
 | `1` | `-p` ended with any other stop reason, a bad flag, or the harness exited or failed to start (the last harness stderr lines are printed) |
+
+## Updates
+
+The client is a git checkout, so an update is a new commit on its branch. Once a day an interactive launch asks `origin` for the branch tip in the background (`git ls-remote`, 5 s timeout) and stores the answer in the settings file; it never delays launch and `-p` never runs it. When the stored tip is a commit the checkout does not contain, the next launch shows `Update available (<commit> on <branch>). Run: plexar-harness update` under the header. `PLEXAR_HARNESS_UPDATE_CHECK=0` turns the check off.
+
+`plexar-harness update` refuses a checkout with uncommitted changes to tracked files, then runs `git pull --ff-only`, `pnpm install` and the Plexar bundle build, and prints the old and new commit. It exits 1 if any step fails; the checkout is then at whatever commit the pull reached, and running `update` again repeats the remaining steps.
 
 ## Tools beyond the base set
 
