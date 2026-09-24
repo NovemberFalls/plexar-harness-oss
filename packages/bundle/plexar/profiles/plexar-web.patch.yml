@@ -14,3 +14,8 @@
 # never pick toolsets. Hides the hero preset menu and the General-settings row.
 - id: ui-agent-preset
   disabled: true
+# The Plugins page needs the plugin-manager Host service (the shared bundle turns it
+# off); voice input's one-time model download is started from that page. The model's
+# plugin tool (tool-plugin-manager) stays off.
+- id: plugin-manager
+  disabled: false
