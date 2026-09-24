@@ -7,7 +7,7 @@
     :root { --bg: #1b1e23; --text: #e6e8eb; --dim: #8a929c; --orange: #ff8a2a; --orange-deep: #ff6a00; }
     html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
     main { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 0 24px; text-align: center; }
-    svg { width: 72px; height: 72px; color: var(--orange); }
+    img { border-radius: 22px; }
     .spin { animation: pulse 1.6s ease-in-out infinite; }
     @keyframes pulse { 50% { opacity: .45; transform: scale(.94); } }
     h1 { margin: 0; font-size: 22px; font-weight: 600; background: linear-gradient(90deg, var(--orange-deep), #ffb066); -webkit-background-clip: text; color: transparent; }
@@ -18,16 +18,13 @@
 </head>
 <body>
   <main>
-    <svg class="spin" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 2l8.66 5v10L12 22l-8.66-5V7z" fill="none" stroke="currentColor" stroke-width="1.8"/>
-      <circle cx="12" cy="12" r="3.2" fill="currentColor"/>
-    </svg>
+    <img class="spin" src="mark.png" width="96" height="96" alt="">
     <h1>Plexar Harness</h1>
     <p id="status">Waking the harness…</p>
   </main>
   <script>
     const status = document.getElementById('status');
-    const logo = document.querySelector('svg');
+    const logo = document.querySelector('img');
     const HINTS = {
       key_missing: 'Save your key with <code>setx PLEXAR_HARNESS_KEY "&lt;your key&gt;"</code>, then reopen the app. No key yet? Ask your Plexar admin.',
       profile_install_failed: 'Run <code>packages/bundle/plexar/profiles/install.ps1</code> once, then reopen the app.',
