@@ -14,21 +14,33 @@
 //! navigates the same window to its new `dsh web: <url>` line, instead of treating the exit as a
 //! startup failure. Any other exit code keeps the existing failure/loading-page behavior.
 //!
-//! **Sign-in (N54).** The rig mints one `plx_...` key per user. Before spawning the Host,
-//! `main` resolves a key from the Windows Credential Manager (service "Plexar Harness", user
-//! "default", via the `keyring` crate); with none stored it falls back to the
+//! **Sign-in (N54, then Google sign-in N57).** The rig mints one per-account key. Before
+//! spawning the Host, `main` resolves a key from the Windows Credential Manager (service "Plexar
+//! Harness", user "default", via the `keyring` crate — the same entry the CLI reads/writes with
+//! `@napi-rs/keyring`, so those two strings and the "raw key, nothing else" password format are
+//! shared, never changed independently); with none stored it falls back to the
 //! `PLEXAR_HARNESS_KEY` process env (a developer convenience — signing in never writes that env
 //! back to the keyring automatically, and the keyring is never written by anything but
-//! `sign_in`). A stored or env key is validated against `/api/me` before the Host starts: valid
-//! starts it directly, a network failure starts it anyway (offline tolerance; model calls will
-//! surface their own errors), and an explicit invalid/no-product decision shows the sign-in card
-//! instead of spinning forever. With no key at all, the loading page shows the sign-in card
-//! immediately and the Host is not started. The resolved key reaches the Host only through that
-//! child process's own env (`spawn_host_process`), never the app's own process env, and every
-//! respawn (including the exit-75 restart path) reuses the same resolved key.
+//! `sign_in_google` and `sign_out`). A stored or env key is validated against
+//! `/api/harness/me` before the Host starts: entitled starts it directly, a network failure
+//! starts it anyway (offline tolerance; model calls will surface their own errors), a 401
+//! deletes the stored key and shows the sign-in card ("Please sign in again."), and an entitled:
+//! false decision shows the card with the rig's reason. With no key at all, the loading page
+//! shows the sign-in card immediately and the Host is not started. The resolved key reaches the
+//! Host only through that child process's own env (`spawn_host_process`), never the app's own
+//! process env, and every respawn (including the exit-75 restart path) reuses the same resolved
+//! key.
+//!
+//! **Google sign-in (N57).** The card's one button opens the system browser to
+//! `{rig}/api/harness/authorize` with a PKCE challenge and a `state` bound to this run's
+//! loopback listener (`google::bind_loopback`, `127.0.0.1:0`); the rig does Google sign-in and
+//! redirects the browser to that listener's `/callback`. `sign_in_google` waits up to 5 minutes,
+//! answers the browser with a small HTML page, and exchanges a returned code at
+//! `/api/harness/token`. `cancel_sign_in` aborts an in-flight wait and frees the port.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod auth;
+mod google;
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -36,6 +48,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use tauri::{Manager, RunEvent, Url};
 
@@ -80,6 +93,9 @@ struct Status {
     /// Set instead of `error` when the loading page must show the sign-in card. `None` message
     /// means "show the card with no message" (no key at all yet).
     needs_signin: Option<Option<String>>,
+    /// The signed-in email, shown as "Signed in as <email>" while the Host starts after a
+    /// successful sign-in. Cleared once the sign-in card is shown again.
+    signin_email: Option<String>,
 }
 
 /// Tracks the current Host child by pid (not the `Child` handle itself, so the supervisor thread
@@ -88,6 +104,9 @@ struct HostState {
     child_pid: Arc<Mutex<Option<u32>>>,
     shutting_down: Arc<AtomicBool>,
     status: Arc<Mutex<Status>>,
+    /// Set while `sign_in_google` is waiting on the loopback callback; `cancel_sign_in` flips it
+    /// to abort that wait and free the port. `None` when no sign-in is in flight.
+    signin_cancel: Arc<Mutex<Option<Arc<AtomicBool>>>>,
 }
 
 fn harness_root() -> PathBuf {
@@ -105,70 +124,121 @@ fn host_status(state: tauri::State<HostState>) -> serde_json::Value {
         "error": status.error,
         "needsSignin": status.needs_signin.is_some(),
         "signinMessage": status.needs_signin.flatten(),
+        "signinEmail": status.signin_email,
     })
 }
 
-/// Tauri command backing the sign-in card's Sign in button. Validates the key's shape, checks it
-/// against `/api/me`, and on success stores it and starts the Host with it. Every other path
-/// returns a message string for the card to display; it never starts the Host or touches the
-/// keyring.
-// `async`: the /api/me check can take up to its 10 s timeout, which must not block the window.
-#[tauri::command(async)]
-fn sign_in(app: tauri::AppHandle, state: tauri::State<HostState>, key: String) -> Result<(), String> {
-    let trimmed = key.trim().to_string();
-    if !auth::key_looks_valid(&trimmed) {
-        return Err("That doesn't look like a Plexar key. Keys start with plx_.".to_string());
-    }
-    match auth::check(&rig_url(), &trimmed) {
-        auth::CheckResult::Decision(auth::Decision::Valid) => {
-            if let Ok(entry) = keyring_entry() {
-                let _ = entry.set_password(&trimmed);
-            }
-            start_host(&app, &state, trimmed)
-        }
-        auth::CheckResult::Decision(auth::Decision::Invalid) => {
-            Err("That key isn't valid, or it has been revoked.".to_string())
-        }
-        auth::CheckResult::Decision(auth::Decision::NoApiProduct) => {
-            Err("Your account doesn't have API access yet. Ask the Plexar owner to enable API for you.".to_string())
-        }
-        auth::CheckResult::NetworkError => {
-            Err("Can't reach Plexar. Check your connection and try again.".to_string())
-        }
-    }
-}
-
-/// Tauri command that signs the user out: deletes the stored key, stops the Host, and shows the
-/// sign-in card. The UI has no entry point that calls this yet (out of scope for N54); it exists
-/// so a future sign-out control has something to invoke.
-#[tauri::command]
-fn sign_out(state: tauri::State<HostState>) {
-    if let Ok(entry) = keyring_entry() {
-        let _ = entry.delete_credential();
-    }
-    stop_host(&state);
-    *state.status.lock().unwrap() = Status { error: None, needs_signin: Some(None) };
-}
-
-/// Tauri command backing the sign-in card's "Get your key" link: opens the rig portal root (its
-/// Access home screen) in the system browser.
-#[tauri::command]
-fn open_portal() -> Result<(), String> {
+/// Opens `url` in the system browser without a console window.
+fn open_url(url: &str) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         Command::new("cmd")
-            .args(["/C", "start", "", &rig_url()])
+            .args(["/C", "start", "", url])
             .creation_flags(CREATE_NO_WINDOW)
             .status()
             .map_err(|e| e.to_string())?;
     }
     #[cfg(not(windows))]
     {
-        Command::new("xdg-open").arg(rig_url()).status().map_err(|e| e.to_string())?;
+        Command::new("xdg-open").arg(url).status().map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// Applies an `auth::check` entitlement decision after a fresh sign-in: entitled starts the
+/// Host; not entitled returns the card message. Distinct from `start_at_launch`'s handling of
+/// `SignedOut` (impossible immediately after a fresh exchange) and `NetworkError` (still starts
+/// the Host — offline tolerance applies here too, since the key was just minted and stored).
+fn apply_entitlement_and_start(app: &tauri::AppHandle, state: &HostState, key: String, email: String) -> Result<(), String> {
+    state.status.lock().unwrap().signin_email = Some(email.clone());
+    match auth::check(&rig_url(), &key) {
+        auth::CheckResult::Decision(auth::Decision::Entitled { .. }) | auth::CheckResult::NetworkError => {
+            start_host(app, state, key)
+        }
+        auth::CheckResult::Decision(auth::Decision::NotEntitled { message }) => {
+            state.status.lock().unwrap().signin_email = None;
+            Err(message)
+        }
+        auth::CheckResult::SignedOut => {
+            if let Ok(entry) = keyring_entry() {
+                let _ = entry.delete_credential();
+            }
+            state.status.lock().unwrap().signin_email = None;
+            Err("Please sign in again.".to_string())
+        }
+    }
+}
+
+/// Tauri command backing the card's "Sign in with Google" button. Runs the full desktop OAuth
+/// flow: generates a PKCE verifier/challenge and a `state` value, binds the one-shot loopback
+/// listener, opens the system browser to `{rig}/api/harness/authorize`, waits up to 5 minutes
+/// for the browser's `/callback`, exchanges a returned code at `/api/harness/token`, stores the
+/// key, checks entitlement, and starts the Host. Every other path returns a message string for
+/// the card to display and never starts the Host.
+// `async`: the browser wait and the network calls must not block the window.
+#[tauri::command(async)]
+fn sign_in_google(app: tauri::AppHandle, state: tauri::State<HostState>) -> Result<(), String> {
+    let verifier = google::generate_verifier();
+    let challenge = google::challenge_from_verifier(&verifier);
+    let state_token = google::generate_state();
+
+    let (listener, port) = google::bind_loopback().map_err(|e| format!("Couldn't start the local sign-in listener: {e}"))?;
+    let redirect_uri = google::redirect_uri(port);
+
+    let cancel = Arc::new(AtomicBool::new(false));
+    *state.signin_cancel.lock().unwrap() = Some(cancel.clone());
+
+    let url = google::build_authorize_url(&rig_url(), &redirect_uri, &state_token, &challenge);
+    open_url(&url)?;
+
+    let outcome = google::wait_for_callback(&listener, Duration::from_secs(300), &state_token, &cancel);
+    *state.signin_cancel.lock().unwrap() = None;
+
+    let code = match outcome {
+        google::WaitOutcome::Code(code) => code,
+        google::WaitOutcome::Cancelled => return Err("Sign-in was cancelled.".to_string()),
+        google::WaitOutcome::Error(reason) => {
+            eprintln!("plexar-desktop: sign-in callback error: {reason}");
+            return Err("Sign-in was cancelled or expired. Try again.".to_string());
+        }
+        google::WaitOutcome::TimedOut => return Err("Sign-in was cancelled or expired. Try again.".to_string()),
+    };
+
+    match google::exchange(&rig_url(), &code, &verifier, &redirect_uri) {
+        Ok(google::ExchangeSuccess { key, email }) => {
+            if let Ok(entry) = keyring_entry() {
+                let _ = entry.set_password(&key);
+            }
+            apply_entitlement_and_start(&app, &state, key, email)
+        }
+        Err(google::ExchangeError::InvalidGrant(message)) => Err(message),
+        Err(google::ExchangeError::NetworkError) => Err("Can't reach Plexar. Check your connection and try again.".to_string()),
+    }
+}
+
+/// Tauri command backing the card's Cancel control: aborts an in-flight `sign_in_google` wait
+/// and frees the loopback port. A no-op when no sign-in is in flight.
+#[tauri::command]
+fn cancel_sign_in(state: tauri::State<HostState>) {
+    if let Some(cancel) = state.signin_cancel.lock().unwrap().as_ref() {
+        cancel.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Tauri command that signs the user out: revokes the key server-side (best-effort), deletes the
+/// stored key, stops the Host, and shows the sign-in card.
+#[tauri::command(async)]
+fn sign_out(state: tauri::State<HostState>) {
+    if let Some(key) = stored_key() {
+        google::logout(&rig_url(), &key);
+    }
+    if let Ok(entry) = keyring_entry() {
+        let _ = entry.delete_credential();
+    }
+    stop_host(&state);
+    *state.status.lock().unwrap() = Status { error: None, needs_signin: Some(None), signin_email: None };
 }
 
 /// Spawn one `plexar-harness web` child with `key` as its `PLEXAR_HARNESS_KEY` (child env only —
@@ -315,22 +385,23 @@ fn stop_host(state: &HostState) {
 }
 
 /// Resolves the startup key (keyring, else env) and decides what to show: no key shows the
-/// sign-in card with no message and does not start the Host; a valid key starts the Host; an
-/// explicit invalid/no-product decision shows the card with that message (the stored key, if
-/// any, is left in place — "delete nothing yet"); a network failure starts the Host anyway
-/// (offline tolerance).
+/// sign-in card with no message and does not start the Host; an entitled key starts the Host; a
+/// 401 (`SignedOut`) deletes the stored key and shows the card with "Please sign in again."; an
+/// entitled: false decision shows the card with the rig's reason (the stored key is left in
+/// place); a network failure starts the Host anyway (offline tolerance).
 fn start_at_launch(app: &tauri::AppHandle, state: &HostState) {
     let Some(key) = resolve_startup_key() else {
         state.status.lock().unwrap().needs_signin = Some(None);
         return;
     };
     let outcome = match auth::check(&rig_url(), &key) {
-        auth::CheckResult::Decision(auth::Decision::Valid) => Ok(key),
-        auth::CheckResult::Decision(auth::Decision::Invalid) => {
-            Err("That key isn't valid, or it has been revoked.".to_string())
-        }
-        auth::CheckResult::Decision(auth::Decision::NoApiProduct) => {
-            Err("Your account doesn't have API access yet. Ask the Plexar owner to enable API for you.".to_string())
+        auth::CheckResult::Decision(auth::Decision::Entitled { .. }) => Ok(key),
+        auth::CheckResult::Decision(auth::Decision::NotEntitled { message }) => Err(message),
+        auth::CheckResult::SignedOut => {
+            if let Ok(entry) = keyring_entry() {
+                let _ = entry.delete_credential();
+            }
+            Err("Please sign in again.".to_string())
         }
         auth::CheckResult::NetworkError => Ok(key),
     };
@@ -352,8 +423,9 @@ fn main() {
             child_pid: Arc::new(Mutex::new(None)),
             shutting_down: Arc::new(AtomicBool::new(false)),
             status: Arc::new(Mutex::new(Status::default())),
+            signin_cancel: Arc::new(Mutex::new(None)),
         })
-        .invoke_handler(tauri::generate_handler![host_status, sign_in, sign_out, open_portal])
+        .invoke_handler(tauri::generate_handler![host_status, sign_in_google, cancel_sign_in, sign_out])
         .setup(|app| {
             let handle = app.handle().clone();
             let state = app.state::<HostState>();
