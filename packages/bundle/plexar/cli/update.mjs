@@ -1,10 +1,11 @@
 /**
  * Update checks and `plexar-harness update` for a git-checkout install.
  *
- * The check runs at most once a day, in the background, and never delays launch: it compares the
- * checkout's HEAD with the tip of the same branch on `origin` (`git ls-remote`, 5 s timeout) and
- * stores the answer in the settings file. The next launch reads the stored answer and prints one
- * notice line. `PLEXAR_HARNESS_UPDATE_CHECK=0` turns the check off.
+ * Every interactive launch checks in the background and never waits for it: it compares the
+ * checkout's HEAD with the tip of the same branch on `origin` (`git ls-remote`, 5 s timeout). A
+ * notice appears under the header at once when the last stored answer already names a newer commit,
+ * and as soon as the check finds one otherwise. The answer is stored in the settings file.
+ * `PLEXAR_HARNESS_UPDATE_CHECK=0` turns the check off.
  *
  * `update` refuses a checkout with uncommitted changes to tracked files, then runs
  * `git pull --ff-only`, `pnpm install` and the Plexar bundle build, and prints the old and new commit.
@@ -12,32 +13,38 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { harnessRoot } from './acp.mjs';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 function git(root, args) {
   const r = spawnSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true });
   return r.status === 0 ? r.stdout.trim() : undefined;
 }
 
-/**
- * The stored update notice, and a background refresh when the stored answer is older than a day.
- * @param {object} settings - loaded settings; `update` is read and, after a refresh, rewritten.
- * @param {(settings: object) => void} save - persists settings after a refresh.
- * @returns {string | undefined} the notice line when a newer commit is known to exist.
- */
-export function updateNotice(settings, save) {
-  if (process.env.PLEXAR_HARNESS_UPDATE_CHECK === '0') return undefined;
-  const root = harnessRoot();
+/** The notice for a stored answer, or undefined when the checkout already has that commit. */
+function noticeFor(root, known) {
   const head = git(root, ['rev-parse', 'HEAD']);
-  const known = settings.update;
-  if (!known || Date.now() - known.checkedAt > DAY_MS) refresh(root, settings, save);
   if (!known?.remote || !head || known.remote === head) return undefined;
   // A remote commit the checkout already contains is not an update (local is ahead or equal).
   if (git(root, ['merge-base', '--is-ancestor', known.remote, 'HEAD']) !== undefined) return undefined;
   return `Update available (${known.remote.slice(0, 10)} on ${known.branch}). Run: plexar-harness update`;
 }
 
-function refresh(root, settings, save) {
+/**
+ * The stored update notice now, and a background check that reports a newer commit when it lands.
+ * @param {object} settings - loaded settings; `update` is read and, after the check, rewritten.
+ * @param {(settings: object) => void} save - persists settings after the check.
+ * @param {(notice: string) => void} [onNotice] - called when the check finds a newer commit.
+ * @returns {string | undefined} the notice line when the stored answer names a newer commit.
+ */
+export function updateNotice(settings, save, onNotice = () => {}) {
+  if (process.env.PLEXAR_HARNESS_UPDATE_CHECK === '0') return undefined;
+  const root = harnessRoot();
+  refresh(root, settings, save, (known) => {
+    const notice = noticeFor(root, known);
+    if (notice) onNotice(notice);
+  });
+  return noticeFor(root, settings.update);
+}
+
+function refresh(root, settings, save, onDone) {
   const branch = git(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
   if (!branch || branch === 'HEAD') return;
   const child = spawn('git', ['ls-remote', 'origin', `refs/heads/${branch}`], { cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
@@ -53,6 +60,7 @@ function refresh(root, settings, save) {
     if (!remote) return;
     settings.update = { checkedAt: Date.now(), branch, remote };
     save(settings);
+    onDone(settings.update);
   });
 }
 

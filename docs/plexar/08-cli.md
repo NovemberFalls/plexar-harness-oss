@@ -143,7 +143,7 @@ Permission requests (`session/request_permission`) list the harness's options by
 
 ## Updates
 
-The client is a git checkout, so an update is a new commit on its branch. Once a day an interactive launch asks `origin` for the branch tip in the background (`git ls-remote`, 5 s timeout) and stores the answer in the settings file; it never delays launch and `-p` never runs it. When the stored tip is a commit the checkout does not contain, the next launch shows `Update available (<commit> on <branch>). Run: plexar-harness update` under the header. `PLEXAR_HARNESS_UPDATE_CHECK=0` turns the check off.
+The client is a git checkout, so an update is a new commit on its branch. Every interactive launch asks `origin` for the branch tip in the background (`git ls-remote`, 5 s timeout) and never waits for it; `-p` never checks. When the tip is a commit the checkout does not contain, `Update available (<commit> on <branch>). Run: plexar-harness update` is printed as soon as the answer arrives, and under the header on later launches until the update is installed. `PLEXAR_HARNESS_UPDATE_CHECK=0` turns the check off. The check uses the user's own git credentials for `origin`; without access to the repository it finds nothing and says nothing.
 
 `plexar-harness update` refuses a checkout with uncommitted changes to tracked files, then runs `git pull --ff-only`, `pnpm install` and the Plexar bundle build, and prints the old and new commit. It exits 1 if any step fails; the checkout is then at whatever commit the pull reached, and running `update` again repeats the remaining steps.
 

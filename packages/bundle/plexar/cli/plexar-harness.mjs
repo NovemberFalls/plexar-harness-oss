@@ -181,7 +181,7 @@ class App {
     this.interactive = !args.print;
     this.tty = this.interactive && process.stdin.isTTY && process.stdout.isTTY;
     this.settings = load();
-    this.updateNotice = this.interactive ? updateNotice(this.settings, save) : undefined;
+    this.updateNotice = this.interactive ? updateNotice(this.settings, save, (notice) => this.showUpdate(notice)) : undefined;
     this.workspace = args.cwd ?? process.cwd();
     // The preset last applied to the open session (none yet), and the one the user has selected.
     this.mode = undefined;
@@ -263,6 +263,19 @@ class App {
     });
     if (this.args.prompt) await this.handleLine(this.args.prompt);
     for (;;) await this.handleLine(await this.composer.read());
+  }
+
+  /** Show an update notice the background check found after the header was drawn. */
+  showUpdate(notice) {
+    if (notice === this.updateNotice) return;
+    this.updateNotice = notice;
+    if (this.composer?.active) {
+      this.composer.erase();
+      process.stdout.write(`  ${fg(PALETTE.orange, notice)}\n`);
+      this.composer.draw();
+    } else if (!this.busy) {
+      process.stdout.write(`  ${fg(PALETTE.orange, notice)}\n`);
+    }
   }
 
   statusLine() {
