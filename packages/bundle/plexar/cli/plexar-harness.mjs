@@ -88,6 +88,7 @@ const HELP = `Usage: plexar-harness [options] [prompt]
   plexar-harness export <id>    print a session as text
   plexar-harness acp            run the ACP profile on stdio (for Plexar Studio)
   plexar-harness update         pull the latest harness, reinstall, rebuild
+  plexar-harness web            open the browser UI (--port N, --no-open)
 
 Options:
   -p, --print         run one turn non-interactively and exit
@@ -652,6 +653,10 @@ function runExport(argv) {
 
 if (process.argv[2] === 'export') runExport(process.argv.slice(3));
 if (process.argv[2] === 'update') process.exit(runUpdate());
+if (process.argv[2] === 'web') {
+  const { launchWeb } = await import('./acp-launch.mjs');
+  launchWeb(process.argv.slice(3));
+}
 if (process.argv[2] === 'acp') {
   const { launchAcp } = await import('./acp-launch.mjs');
   await launchAcp(process.argv.slice(3));
@@ -679,7 +684,7 @@ function noKeyMessage() {
 }
 
 // `acp` hands the process to the ACP profile above; everything below is the interactive client.
-if (process.argv[2] !== 'acp') try {
+if (process.argv[2] !== 'acp' && process.argv[2] !== 'web') try {
   const args = parseCli();
   if (args.help) process.stdout.write(HELP);
   else if (args.version) process.stdout.write(`${VERSION}\n`);

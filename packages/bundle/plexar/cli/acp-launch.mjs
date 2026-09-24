@@ -92,3 +92,25 @@ export async function launchAcp(argv) {
   const child = spawn(command[0], command.slice(1), { env, stdio: 'inherit', windowsHide: true });
   child.on('exit', (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
 }
+
+/**
+ * `plexar-harness web [--port N] [--no-open]`: run the `plexar-web` profile (the browser UI, and the
+ * Host the desktop app loads). Node and key checks match `acp`; the rig is not pre-checked, so the
+ * UI opens and reports rig errors itself. The Host prints `dsh web: <url with one-time token>`.
+ * @param {string[]} argv - flags after `web`, passed through to the Web Host (`--port`, `--no-open`, `--host`)
+ */
+export function launchWeb(argv) {
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  if (major < MIN_NODE[0] || (major === MIN_NODE[0] && minor < MIN_NODE[1])) {
+    fail('node_too_old', `Node ${process.versions.node} is too old; install Node 22.19+ or 24`);
+  }
+  if (!process.env.PLEXAR_HARNESS_KEY) fail('key_missing', 'PLEXAR_HARNESS_KEY is not set; request a Plexar Harness key from your Plexar admin');
+  const home = process.env.DSH_HOME ?? join(homedir(), '.dsh');
+  if (!existsSync(join(home, 'profiles', 'plexar-web', 'cordis.patch.yml'))) {
+    fail('profile_install_failed', 'the plexar-web profile is not installed; run packages/bundle/plexar/profiles/install.ps1');
+  }
+  const { argv: command, env } = dshCommand(['--profile', 'plexar-web', ...argv]);
+  const child = spawn(command[0], command.slice(1), { env, stdio: 'inherit', windowsHide: true });
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal));
+  child.on('exit', (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
+}
