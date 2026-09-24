@@ -24,7 +24,19 @@
       "path": "../../shell/pwsh-local"
     },
     {
-      "path": "../../shell/pwsh-sandbox"
+      "path": "../../shell/bash-local"
+    },
+    {
+      "path": "../../core/tools"
+    },
+    {
+      "path": "../../core/session"
+    },
+    {
+      "path": "../../sandbox/sandbox-policy"
+    },
+    {
+      "path": "../../../vendor/schemastery"
     }
   ]
 }

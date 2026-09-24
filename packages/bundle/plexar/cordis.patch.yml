@@ -97,11 +97,8 @@
 
 # ---- bash on Windows: Git Bash beside pwsh, each tool with its own ctx.shell ----
 # Base disables tool-bash on win32 because its executors are POSIX-only. This
-# group mounts a Git Bash executor (sandboxed like pwsh) and a second bash tool
-# behind an isolated `shell`, so the pwsh tool keeps the pwsh executor.
-# On by default (PLEXAR_WIN_BASH=0 turns it off). MSYS bash cannot start under
-# the Windows sandbox token (NtCreateDirectoryObject 0xC0000022); the executor
-# reports that as a sandbox denial, so the tool asks before running unconfined.
+# group mounts a Git Bash executor and a second bash tool behind an isolated
+# `shell`, so the pwsh tool keeps the pwsh executor. PLEXAR_WIN_BASH=0 turns it off.
 - insert:
     - id: plexar-win-bash
       name: cordis:group
@@ -124,3 +121,63 @@
       config:
         mode: launch
         headless: !!js process.env.PLEXAR_BROWSER_HEADED !== '1'
+
+# ---- no OS sandbox: shell commands run unconfined and ask first ----------------
+# The base bundle confines every shell command (bwrap/Seatbelt/Windows ACL runner).
+# Plexar follows the Claude Code model instead: commands run as the user, and
+# plexar-command-approval asks before each one unless it matches `allow` or a
+# /allow prefix; danger-full-access (full-access mode) never asks. File edits keep
+# the in-process workspace policy of the edit/write tools.
+- id: bash-sandbox
+  disabled: true
+- id: pwsh-sandbox
+  disabled: true
+- id: permission
+  config:
+    shellConfinement: none
+    # With no confining shell the default cannot be inferred from the executor.
+    defaultPreset: !!js process.env.DSH_PERMISSION_MODE ?? 'workspace-write'
+- insert:
+    - id: plexar-bash-local
+      name: '@deepseek-ai/dsh-bash-local'
+      disabled: !!js process.platform === 'win32'
+      config:
+        timeoutMs: 60000
+    - id: plexar-pwsh-local
+      name: '@deepseek-ai/dsh-pwsh-local'
+      disabled: !!js process.platform !== 'win32'
+    - id: plexar-command-approval
+      name: '@plexar/dsh-plexar/command-approval'
+      config:
+        allow:
+          - ls
+          - pwd
+          - cat
+          - head
+          - tail
+          - wc
+          - grep
+          - rg
+          - echo
+          - which
+          - file
+          - stat
+          - du
+          - diff
+          - git status
+          - git diff
+          - git log
+          - git show
+          - git branch
+          - git rev-parse
+          - pytest
+          - python -m pytest
+          - npm test
+          - pnpm test
+          - node --version
+          - python --version
+          - Get-ChildItem
+          - Get-Content
+          - Get-Location
+          - Test-Path
+          - Select-String

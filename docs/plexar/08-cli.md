@@ -69,11 +69,15 @@ When stdin and stdout are both a terminal, the client runs in raw mode. When eit
 
 ## Permission modes
 
-| Mode | Harness preset | Behavior |
-|---|---|---|
-| `ask` | `read-only` | Every edit or command that writes asks first |
-| `auto-edit` | `workspace-write` | Edits inside the folder freely; asks for anything outside it |
-| `full-access` | `danger-full-access` | Never asks; no sandbox |
+Plexar follows the Claude Code model: there is no OS sandbox, and shell commands run as the user. Safety comes from asking. `@plexar/dsh-plexar/command-approval` checks each `bash` and `pwsh` call before it runs.
+
+| Mode | Harness preset | Shell commands | File edits (edit/write tools) |
+|---|---|---|---|
+| `ask` | `read-only` | Ask, unless allowlisted | Ask |
+| `auto-edit` | `workspace-write` | Ask, unless allowlisted | Free inside the folder; ask outside it |
+| `full-access` | `danger-full-access` | Never ask | Never ask |
+
+A command runs without asking when every part of it (split on `&&`, `||`, `;`, `|`) starts with an allowed prefix and it has no redirection (`<`, `>`) or command substitution. The shipped allowlist is read-only and test commands (`ls`, `cat`, `grep`, `git status`, `git diff`, `git log`, `pytest`, `npm test`, `Get-ChildItem`, …), set in `cordis.patch.yml` under `plexar-command-approval`. `/allow <prefix>` adds a prefix for the current session (in memory; it ends with the process); `/allow` alone lists both. The permission presets load with `shellConfinement: none`, so their sandbox value governs only the edit and write tools.
 
 The prompt shows the current mode (`auto-edit ›`). Shift+Tab cycles modes, and the change applies to the open session before its next turn. `/mode <id>` switches immediately. A switch runs the harness `/permission <preset>` command on the current session, so it takes effect without a restart and is recorded in the session log. `/new` and `/resume` apply the selected mode to the session they open. The choice is saved as the default for later launches.
 
@@ -129,7 +133,7 @@ The client is a git checkout, so an update is a new commit on its branch. Once a
 ## Tools beyond the base set
 
 - **Browser (Playwright):** the bundle mounts `dsh-browser-use` with the Playwright MCP provider in `launch` mode. Each session gets its own headless Chromium, and the model sees the `mcp__playwright-mcp__browser_*` tools (navigate, snapshot, click, type, fill_form, take_screenshot, console_messages, network_requests, …). One-time setup per machine: `npx @playwright/mcp install-browser chrome-for-testing`, run in `packages/experimental/browser-use-playwright-mcp`. `PLEXAR_BROWSER_HEADED=1` shows the window. Page snapshots and console logs are written under `.playwright-mcp\` in the workspace.
-- **Bash on Windows (primary shell; `PLEXAR_WIN_BASH=0` turns it off):** mounts a Git Bash executor (`@plexar/dsh-plexar/git-bash`) and the `bash` tool beside `pwsh`, each with its own `shell` service, and the system prompt tells the model to use `bash` for shell work and `pwsh` only for Windows-specific tasks. Git Bash is found under `Program Files\Git\bin\bash.exe`, or taken from `PLEXAR_BASH_PATH`; the WSL launcher `System32\bash.exe` is never used. MSYS bash cannot start under the Windows sandbox token (`NtCreateDirectoryObject … 0xC0000022`). The executor reports that failure as a sandbox denial, so in `ask` and `auto-edit` the model retries with `sandbox_permissions: danger-full-access` and the user sees an approval prompt (`! Allow bash?`) before the command runs unconfined. In `full-access` bash runs directly. `pwsh` stays sandboxed.
+- **Bash on Windows (primary shell; `PLEXAR_WIN_BASH=0` turns it off):** mounts a Git Bash executor (`@plexar/dsh-plexar/git-bash`) and the `bash` tool beside `pwsh`, each with its own `shell` service, and the system prompt tells the model to use `bash` for shell work and `pwsh` only for Windows-specific tasks. Git Bash is found under `Program Files\Git\bin\bash.exe`, or taken from `PLEXAR_BASH_PATH`; the WSL launcher `System32\bash.exe` is never used. Commands run unconfined and follow "Permission modes" above.
 
 ## Tests
 

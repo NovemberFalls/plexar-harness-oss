@@ -10,9 +10,9 @@ const FILE = process.env.PLEXAR_HARNESS_SETTINGS ?? join(homedir(), '.dsh', 'ple
 
 /** Permission modes in Shift+Tab order; `env` is the harness `DSH_PERMISSION_MODE` value. */
 export const MODES = [
-  { id: 'ask', env: 'read-only', label: 'ask mode', hint: 'asks before every edit or command that writes' },
-  { id: 'auto-edit', env: 'workspace-write', label: 'auto-edit', hint: 'edits this folder freely, asks outside it' },
-  { id: 'full-access', env: 'danger-full-access', label: 'full access', hint: 'never asks; no sandbox' },
+  { id: 'ask', env: 'read-only', label: 'ask mode', hint: 'asks before every edit and command' },
+  { id: 'auto-edit', env: 'workspace-write', label: 'auto-edit', hint: 'edits this folder freely; asks before commands' },
+  { id: 'full-access', env: 'danger-full-access', label: 'full access', hint: 'never asks' },
 ];
 
 /** @returns {{trusted: string[], mode: string, update?: {checkedAt: number, branch: string, remote: string}}} */
