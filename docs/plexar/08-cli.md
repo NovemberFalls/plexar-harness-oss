@@ -78,6 +78,7 @@ When stdin and stdout are both a terminal, the client runs in raw mode. When eit
   | Ctrl+W, Ctrl+Backspace, Alt+Backspace | Delete the word before the cursor |
   | Ctrl+K / Ctrl+U | Delete to the end / clear the line |
   | Ctrl+L | Clear the screen and redraw the header |
+  | Ctrl+= / Ctrl+- (Alt+= / Alt+-) | Expand: redraw the last edit's diff in full and show later diffs in full · Collapse: cap later diffs at 16 rows again. Many terminals keep Ctrl+= / Ctrl+- for font zoom and never pass them on; the Alt keys always work. |
   | `y` `n` `1`–`9` | Answer a prompt |
 - **Working line:** while a turn runs, a spinner with an orange shimmer cycles through 100 fantasy status lines ("Fighting the dragon…", "Opening the treasure chest…") every few seconds, with elapsed time. It steps aside whenever the model streams text.
 - **Palette:** Plexar orange gradient for the title, accents and the active mode; gunmetal for frames. `NO_COLOR` turns colors off.
@@ -126,7 +127,7 @@ On exit the client prints `resume with: plexar-harness --resume <id>`. Sessions 
 | `agent_thought_chunk` | Dim italic text after `✻`, word-wrapped under a two-column gutter; one `✻ thinking…` line when collapsed |
 | `agent_message_chunk` | Answer text after an orange `●`, word-wrapped to the window under a two-column gutter, rendered line by line: headings bold, inline `code` and code fences colored, `**bold**` |
 | `tool_call` | `● <tool>(<main argument>)`, taken from `file_path`, `path`, `command`, `pattern`, `query`, `url`, `name` or `skill` |
-| `tool_call_update` (completed or failed) | Up to four non-blank output lines under `⎿`, then `… +N lines`. A failed call is drawn in red. A completed `edit` or `write` instead shows `⎿ Updated <file> +A -R` (or `Created`) and a line diff of the file: the file's real line numbers, removed lines on red, added lines on green, two unchanged lines of context around each change, `⋮` between distant changes, and `… N more lines` after 16 rows. The CLI reads the file when the call starts and again when it completes, so the diff covers the whole change even when an edit replaces text in several places. |
+| `tool_call_update` (completed or failed) | Up to four non-blank output lines under `⎿`, then `… +N lines`. A failed call is drawn in red. A completed `edit` or `write` instead shows `⎿ Updated <file> +A -R` (or `Created`) and a line diff of the file: the file's real line numbers, removed lines on red, added lines on green, two unchanged lines of context around each change, `⋮` between distant changes, and `… N more lines` after 16 rows (Ctrl+= / Alt+= shows it in full). The CLI reads the file when the call starts and again when it completes, so the diff covers the whole change even when an edit replaces text in several places. |
 | `usage_update` | Kept for the turn footer |
 | any other kind | Not drawn |
 

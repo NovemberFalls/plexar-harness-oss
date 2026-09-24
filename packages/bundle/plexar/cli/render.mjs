@@ -103,6 +103,10 @@ export class Renderer {
    */
   constructor({ out = process.stdout, showThinking = true, columns = () => process.stdout.columns || 100, cwd = process.cwd() } = {}) {
     this.cwd = cwd;
+    /** Diff rows drawn per edit: `DIFF_ROWS`, or every row after `expandDiffs()`. */
+    this.diffRows = DIFF_ROWS;
+    /** The most recent edit's diff, kept so `expandDiffs()` can redraw it in full. */
+    this.lastDiff = undefined;
     /** Before-snapshots of files that edit/write calls in flight will change, by tool call id. */
     this.snapshots = new Map();
     this.out = out;
@@ -251,16 +255,36 @@ export class Renderer {
   #drawDiff({ path, file, before }) {
     const after = readOrEmpty(path);
     if (after === before) return false;
+    this.lastDiff = { file, before, after };
+    this.#writeDiff(this.lastDiff, this.diffRows);
+    return true;
+  }
+
+  #writeDiff({ file, before, after }, maxRows) {
     const { lines, added, removed } = renderDiff(lineDiff(before, after), {
-      width: this.columns() - 1, maxRows: DIFF_ROWS, color,
+      width: this.columns() - 1, maxRows, color,
     });
     const verb = before === '' ? 'Created' : 'Updated';
     const counts = [added ? style.green(`+${added}`) : '', removed ? style.red(`-${removed}`) : ''].filter(Boolean).join(' ');
-    this.#write(`  ⎿ ${verb} ${style.bold(file)} ${counts}
-`);
-    for (const line of lines) this.#write(`${line}
-`);
+    this.#write(`  ⎿ ${verb} ${style.bold(file)} ${counts}\n`);
+    for (const line of lines) this.#write(`${line}\n`);
+  }
+
+  /**
+   * Show later edits in full and redraw the most recent one in full.
+   * @returns {boolean} whether there was a diff to redraw
+   */
+  expandDiffs() {
+    this.diffRows = Infinity;
+    if (!this.lastDiff) return false;
+    this.#write(style.dim(`  full diff of ${this.lastDiff.file}:\n`));
+    this.#writeDiff(this.lastDiff, Infinity);
     return true;
+  }
+
+  /** Show later edits capped at `DIFF_ROWS` rows again. */
+  collapseDiffs() {
+    this.diffRows = DIFF_ROWS;
   }
 
   /** Finish the turn: flush the answer and print the usage line. */

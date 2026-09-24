@@ -147,6 +147,33 @@ check('long diffs cap with a more-lines row', big.lines.length === 17 && big.lin
   check('write of a new file shows Created', drawn.includes('Created') && drawn.includes('1 + hello'), drawn);
 }
 
+// Expand / collapse diffs: ctrl or alt with = / + / -, whatever sequence the terminal sends.
+const { diffKey } = await import(`${cli}tui/composer.mjs`);
+check('ctrl/alt + = + map to expand', ['\x1b=', '\x1b+', '\x1b[61;5u'].every((seq) => diffKey({ sequence: seq }) === 'expand'));
+check('ctrl/alt + - map to collapse', ['\x1b-', '\x1f', '\x1b[45;5u'].every((seq) => diffKey({ sequence: seq }) === 'collapse'));
+check('plain = and - are just text', diffKey({ sequence: '=' }) === undefined && diffKey({ sequence: '-' }) === undefined);
+{
+  const { mkdtempSync, writeFileSync: wf } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join: pj } = await import('node:path');
+  const dir = mkdtempSync(pj(tmpdir(), 'plexar-expand-'));
+  const { Renderer: R3 } = await import(`${cli}render.mjs`);
+  let drawn = '';
+  const r = new R3({ out: { write: (x) => { drawn += x; } }, columns: () => 60, cwd: dir });
+  r.update({ sessionUpdate: 'tool_call', toolCallId: 'e1', title: 'write', rawInput: { file_path: 'big.txt', content: 'x' } });
+  wf(pj(dir, 'big.txt'), Array.from({ length: 40 }, (_, i) => 'row ' + i).join('\n'));
+  r.update({ sessionUpdate: 'tool_call_update', toolCallId: 'e1', status: 'completed', content: [] });
+  check('diff is capped by default', drawn.includes('more lines') && !drawn.includes('row 39'), drawn);
+  drawn = '';
+  check('expand redraws the last diff in full', r.expandDiffs() && drawn.includes('row 39') && !drawn.includes('more lines'), drawn);
+  r.collapseDiffs();
+  r.update({ sessionUpdate: 'tool_call', toolCallId: 'e2', title: 'write', rawInput: { file_path: 'big2.txt', content: 'x' } });
+  wf(pj(dir, 'big2.txt'), Array.from({ length: 40 }, (_, i) => 'row ' + i).join('\n'));
+  drawn = '';
+  r.update({ sessionUpdate: 'tool_call_update', toolCallId: 'e2', status: 'completed', content: [] });
+  check('collapse caps later diffs again', drawn.includes('more lines'), drawn);
+}
+
 const { Renderer } = await import(`${cli}render.mjs`);
 let rendered = '';
 const renderer = new Renderer({ out: { write: (s) => { rendered += s; } }, columns: () => 50 });

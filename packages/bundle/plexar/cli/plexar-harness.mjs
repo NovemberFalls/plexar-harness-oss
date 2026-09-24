@@ -16,7 +16,7 @@ import { attention, header } from './logo.mjs';
 import { Renderer, style } from './render.mjs';
 import { MODES, isTrusted, load, save } from './settings.mjs';
 import { runUpdate, updateNotice } from './update.mjs';
-import { Composer } from './tui/composer.mjs';
+import { Composer, diffKey } from './tui/composer.mjs';
 import { pushKeys, startKeys, stopKeys } from './tui/keys.mjs';
 import { select } from './tui/select.mjs';
 import { Screen, Spinner } from './tui/spinner.mjs';
@@ -251,10 +251,13 @@ class App {
       onInterrupt: () => this.interruptIdle(),
       onEof: () => this.exit(),
       onClear: () => this.drawHeader(),
+      onDiffKey: (action) => this.diffKey(action),
     });
     // While a turn runs the composer is closed; this handler keeps Ctrl-C and Shift+Tab live.
     pushKeys((_text, key) => {
-      if ((key.ctrl && key.name === 'c') || key.name === 'escape') {
+      if (diffKey(key)) {
+        this.diffKey(diffKey(key));
+      } else if ((key.ctrl && key.name === 'c') || key.name === 'escape') {
         this.runtime?.cancel(this.sessionId);
         this.screen.write(fg(PALETTE.orangeLight, '\n  cancelling…\n'));
       } else if (key.name === 'tab' && key.shift) {
@@ -263,6 +266,16 @@ class App {
     });
     if (this.args.prompt) await this.handleLine(this.args.prompt);
     for (;;) await this.handleLine(await this.composer.read());
+  }
+
+  /** Expand or collapse edit diffs from a keypress (idle or during a turn). */
+  diffKey(action) {
+    if (action === 'expand') {
+      if (!this.renderer.expandDiffs()) process.stdout.write(tdim('  diffs will show in full · ctrl+- (alt+-) to collapse\n'));
+    } else {
+      this.renderer.collapseDiffs();
+      process.stdout.write(tdim('  diffs collapsed to 16 rows · ctrl+= (alt+=) to expand\n'));
+    }
   }
 
   /** Show an update notice the background check found after the header was drawn. */

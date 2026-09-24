@@ -30,8 +30,24 @@ export const SHORTCUTS = [
   ['ctrl+w  ctrl+backspace', 'delete the word before the cursor'],
   ['ctrl+k  ctrl+u', 'delete to the end · clear the line'],
   ['ctrl+l', 'clear the screen'],
+  ['ctrl+=  ctrl+-', 'expand · collapse diffs (alt+= alt+- if the terminal zooms)'],
   ['y  n  1-9', 'answer a prompt (yes · no · pick)'],
 ];
+
+/** Key sequences for expand (ctrl/alt + `=` or `+`) and collapse (ctrl/alt + `-`); terminals differ. */
+const EXPAND_KEYS = new Set(['\x1b=', '\x1b+', '\x1b[61;5u', '\x1b[43;5u', '\x1b[43;6u']);
+const COLLAPSE_KEYS = new Set(['\x1b-', '\x1f', '\x1b[45;5u']);
+
+/**
+ * Whether a key asks to expand or collapse diffs.
+ * @param {{sequence?: string}} key
+ * @returns {'expand' | 'collapse' | undefined}
+ */
+export function diffKey(key) {
+  if (EXPAND_KEYS.has(key.sequence)) return 'expand';
+  if (COLLAPSE_KEYS.has(key.sequence)) return 'collapse';
+  return undefined;
+}
 
 /** Index of the start of the word before `pos` (spaces skipped first). */
 export function wordLeft(line, pos) {
@@ -59,11 +75,12 @@ export class Composer {
    *   onInterrupt: () => void,
    *   onEof: () => void,
    *   onClear?: () => void,
+   *   onDiffKey?: (action: 'expand' | 'collapse') => void,
    *   out?: NodeJS.WritableStream,
    * }} options
    */
-  constructor({ commands, status, onShiftTab, onInterrupt, onEof, onClear = () => {}, out = process.stdout }) {
-    Object.assign(this, { commands, status, onShiftTab, onInterrupt, onEof, onClear, out });
+  constructor({ commands, status, onShiftTab, onInterrupt, onEof, onClear = () => {}, onDiffKey = () => {}, out = process.stdout }) {
+    Object.assign(this, { commands, status, onShiftTab, onInterrupt, onEof, onClear, onDiffKey, out });
     this.showKeys = false;
     this.history = [];
     this.historyIndex = 0;
@@ -181,6 +198,14 @@ export class Composer {
       return undefined;
     }
     this.showKeys = false;
+    const diffAction = diffKey(key);
+    if (diffAction) {
+      this.erase();
+      this.onDiffKey(diffAction);
+      this.drawnAbove = 0;
+      this.draw();
+      return undefined;
+    }
     if (key.ctrl && key.name === 'c') {
       if (this.line) set('');
       else return this.onInterrupt();
