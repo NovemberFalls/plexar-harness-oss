@@ -250,10 +250,11 @@ class App {
       onShiftTab: () => this.cycleModeTui(),
       onInterrupt: () => this.interruptIdle(),
       onEof: () => this.exit(),
+      onClear: () => this.drawHeader(),
     });
     // While a turn runs the composer is closed; this handler keeps Ctrl-C and Shift+Tab live.
     pushKeys((_text, key) => {
-      if (key.ctrl && key.name === 'c') {
+      if ((key.ctrl && key.name === 'c') || key.name === 'escape') {
         this.runtime?.cancel(this.sessionId);
         this.screen.write(fg(PALETTE.orangeLight, '\n  cancelling…\n'));
       } else if (key.name === 'tab' && key.shift) {
@@ -267,7 +268,7 @@ class App {
   statusLine() {
     if (Date.now() - this.lastInterrupt < 2000) return tdim('press ctrl-c again to exit');
     const color = MODE_COLOR[this.pendingMode.id];
-    return `${color('››')} ${color(this.pendingMode.label)} on ${tdim('· shift+tab to cycle · / for commands')}`;
+    return `${color('››')} ${color(this.pendingMode.label)} on ${tdim('· shift+tab to cycle · / for commands · ? for shortcuts')}`;
   }
 
   cycleModeTui() {

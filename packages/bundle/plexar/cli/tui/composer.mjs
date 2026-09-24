@@ -15,6 +15,39 @@ import { wrap } from '../render.mjs';
 import { PALETTE, bold, columns, cursor, dim, fg, truncate } from './term.mjs';
 
 const MENU_ROWS = 8;
+
+/** The `?` panel: every key the composer and a running turn understand, in reading order. */
+export const SHORTCUTS = [
+  ['enter', 'send'],
+  ['esc', 'clear the line · stop a running turn'],
+  ['ctrl+c', 'clear the line · stop a turn · twice to quit'],
+  ['ctrl+d', 'quit (on an empty line)'],
+  ['shift+tab', 'cycle ask / auto-edit / full-access'],
+  ['/', 'commands · tab completes'],
+  ['↑ ↓', 'history, or move in a menu'],
+  ['← →  home end', 'move · ctrl+a / ctrl+e also'],
+  ['ctrl+← ctrl+→', 'jump a word (alt+← alt+→ also)'],
+  ['ctrl+w  ctrl+backspace', 'delete the word before the cursor'],
+  ['ctrl+k  ctrl+u', 'delete to the end · clear the line'],
+  ['ctrl+l', 'clear the screen'],
+  ['y  n  1-9', 'answer a prompt (yes · no · pick)'],
+];
+
+/** Index of the start of the word before `pos` (spaces skipped first). */
+export function wordLeft(line, pos) {
+  let i = pos;
+  while (i > 0 && line[i - 1] === ' ') i -= 1;
+  while (i > 0 && line[i - 1] !== ' ') i -= 1;
+  return i;
+}
+
+/** Index just past the end of the word at or after `pos`. */
+export function wordRight(line, pos) {
+  let i = pos;
+  while (i < line.length && line[i] === ' ') i += 1;
+  while (i < line.length && line[i] !== ' ') i += 1;
+  return i;
+}
 const PLACEHOLDER = 'Ask Plexar to do anything';
 
 export class Composer {
@@ -25,11 +58,13 @@ export class Composer {
    *   onShiftTab: () => void,
    *   onInterrupt: () => void,
    *   onEof: () => void,
+   *   onClear?: () => void,
    *   out?: NodeJS.WritableStream,
    * }} options
    */
-  constructor({ commands, status, onShiftTab, onInterrupt, onEof, out = process.stdout }) {
-    Object.assign(this, { commands, status, onShiftTab, onInterrupt, onEof, out });
+  constructor({ commands, status, onShiftTab, onInterrupt, onEof, onClear = () => {}, out = process.stdout }) {
+    Object.assign(this, { commands, status, onShiftTab, onInterrupt, onEof, onClear, out });
+    this.showKeys = false;
     this.history = [];
     this.historyIndex = 0;
     this.line = '';
@@ -66,6 +101,10 @@ export class Composer {
       border(`╰${'─'.repeat(inner)}╯`),
       `  ${this.status()}`,
     ];
+    if (this.showKeys) {
+      const keyWidth = Math.max(...SHORTCUTS.map(([k]) => k.length)) + 2;
+      for (const [k, what] of SHORTCUTS) lines.push(`  ${fg(PALETTE.orange, k.padEnd(keyWidth))}${dim(what)}`);
+    }
     const found = this.matches();
     if (found.length > 0) {
       this.menuIndex = Math.min(this.menuIndex, found.length - 1);
@@ -135,6 +174,13 @@ export class Composer {
       this.line = line;
       this.pos = pos;
     };
+    // `?` on an empty line toggles the shortcuts panel; any other key closes it and still acts.
+    if (text === '?' && !this.line) {
+      this.showKeys = !this.showKeys;
+      this.draw();
+      return undefined;
+    }
+    this.showKeys = false;
     if (key.ctrl && key.name === 'c') {
       if (this.line) set('');
       else return this.onInterrupt();
@@ -158,6 +204,20 @@ export class Composer {
       }
     } else if (key.name === 'escape') {
       set('');
+    } else if ((key.ctrl && key.name === 'w') || ((key.ctrl || key.meta) && key.name === 'backspace')) {
+      const start = wordLeft(this.line, this.pos);
+      set(this.line.slice(0, start) + this.line.slice(this.pos), start);
+    } else if (key.ctrl && key.name === 'k') {
+      set(this.line.slice(0, this.pos), this.pos);
+    } else if (key.ctrl && key.name === 'l') {
+      this.onClear();
+      this.drawnAbove = 0;
+    } else if ((key.ctrl || key.meta) && key.name === 'left') {
+      this.pos = wordLeft(this.line, this.pos);
+    } else if ((key.ctrl || key.meta) && key.name === 'right') {
+      this.pos = wordRight(this.line, this.pos);
+    } else if (key.meta && (key.name === 'b' || key.name === 'f')) {
+      this.pos = key.name === 'b' ? wordLeft(this.line, this.pos) : wordRight(this.line, this.pos);
     } else if (key.name === 'backspace') {
       if (this.pos > 0) set(this.line.slice(0, this.pos - 1) + this.line.slice(this.pos), this.pos - 1);
     } else if (key.name === 'delete') {

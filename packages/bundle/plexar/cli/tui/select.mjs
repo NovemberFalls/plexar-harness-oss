@@ -1,9 +1,21 @@
 /**
- * Arrow-key choice prompt drawn in place: ↑/↓ move, Enter confirms, a digit picks directly,
- * Esc cancels. The prompt collapses to one summary line when it resolves.
+ * Arrow-key choice prompt drawn in place: ↑/↓ move, Enter confirms, a digit picks directly, y/n pick
+ * the yes-like or no-like option, Esc cancels. The prompt collapses to one summary line when it resolves.
  */
 import { pushKeys } from './keys.mjs';
 import { PALETTE, bold, columns, cursor, dim, fg, truncate } from './term.mjs';
+
+/**
+ * The option a `y` or `n` key picks: the first option that reads as yes (Allow, Yes, Trust) or as
+ * no (Reject, No, Deny, Don't), or -1 when none does.
+ * @param {string[]} options
+ * @param {'y' | 'n'} answer
+ * @returns {number}
+ */
+export function answerIndex(options, answer) {
+  const pattern = answer === 'y' ? /^(allow|yes|trust|approve)\b/i : /^(reject|no|deny|don'?t|cancel)\b/i;
+  return options.findIndex((option) => pattern.test(option.trim()));
+}
 
 /**
  * @param {{title: string, options: string[], icon?: string, initial?: number, out?: NodeJS.WritableStream}} spec
@@ -20,7 +32,7 @@ export function select({ title, options, icon = '?', initial = 0, out = process.
       ...options.map((option, i) =>
         i === index ? `  ${fg(PALETTE.orange, '›')} ${fg(PALETTE.orange, `${i + 1}. ${option}`)}` : `    ${dim(`${i + 1}.`)} ${option}`,
       ),
-      dim('  ↑/↓ to choose · enter to confirm · esc to cancel'),
+      dim(`  ↑/↓ to choose · enter to confirm${answerIndex(options, 'y') >= 0 ? ' · y/n' : ''} · esc to cancel`),
     ];
     // One screen row per line, or the next redraw's upward move lands short (see composer).
     out.write(`${cursor.up(drawn)}\r${cursor.clearDown}${lines.map((l) => truncate(l, columns() - 1)).join('\n')}`);
@@ -41,6 +53,7 @@ export function select({ title, options, icon = '?', initial = 0, out = process.
       else if (key.name === 'return') return finish(index);
       else if (key.name === 'escape' || (key.ctrl && key.name === 'c')) return finish(-1);
       else if (/^[1-9]$/.test(text) && Number(text) <= options.length) return finish(Number(text) - 1);
+      else if (/^[yn]$/i.test(text) && answerIndex(options, text.toLowerCase()) >= 0) return finish(answerIndex(options, text.toLowerCase()));
       else return;
       draw();
     });

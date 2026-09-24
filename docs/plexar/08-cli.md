@@ -58,10 +58,27 @@ On a terminal the client clears the screen, shows an animated `Waking the harnes
 
 When stdin and stdout are both a terminal, the client runs in raw mode. When either is piped, it uses plain line input with the same commands, which is what scripts and tests exercise.
 
-- **Composer:** a framed input box with the placeholder "Ask Plexar to do anything". Long input wraps inside the box, which grows a row at a time; the sent message is echoed wrapped under `›`. ←/→, Home/End, Ctrl-A/E and Ctrl-U edit the line; ↑/↓ walk history. Esc clears the line.
-- **Status line** under the box: `›› <mode> on (shift+tab to cycle) · / for commands · ctrl-c to cancel a turn`.
+- **Composer:** a framed input box with the placeholder "Ask Plexar to do anything". Long input wraps inside the box, which grows a row at a time; the sent message is echoed wrapped under `›`.
+- **Status line** under the box: `›› <mode> on · shift+tab to cycle · / for commands · ? for shortcuts`.
 - **`/` menu:** typing `/` lists client commands, harness commands (`/compact`, `/goal`, `/permission`, `/feedback`) and the Plexar skills, filtered as you type. ↑/↓ select, Tab completes, Enter runs the selection.
-- **Choices** (folder trust, tool approvals) are arrow-key menus: ↑/↓ move, Enter confirms, a digit picks directly, Esc cancels (an approval then rejects).
+- **Choices** (folder trust, tool approvals) are arrow-key menus: ↑/↓ move, Enter confirms, a digit picks directly, `y`/`n` pick the yes-like or no-like option (Allow/Yes/Trust, Reject/No/Deny), Esc cancels (an approval then rejects).
+- **Keyboard shortcuts:** `?` on an empty line opens this list in place; any other key closes it.
+
+  | Key | Action |
+  |---|---|
+  | Enter | Send |
+  | Esc | Clear the line; during a turn, stop it |
+  | Ctrl+C | Clear the line; during a turn, stop it; twice within 2 s on an empty line, quit |
+  | Ctrl+D | Quit (empty line) |
+  | Shift+Tab | Cycle ask / auto-edit / full-access |
+  | `/` | Command menu; Tab completes |
+  | ↑ / ↓ | History, or move in a menu |
+  | ← → Home End, Ctrl+A / Ctrl+E | Move the cursor |
+  | Ctrl+← / Ctrl+→ (Alt+← / Alt+→, Alt+B / Alt+F) | Jump a word |
+  | Ctrl+W, Ctrl+Backspace, Alt+Backspace | Delete the word before the cursor |
+  | Ctrl+K / Ctrl+U | Delete to the end / clear the line |
+  | Ctrl+L | Clear the screen and redraw the header |
+  | `y` `n` `1`–`9` | Answer a prompt |
 - **Working line:** while a turn runs, a spinner with an orange shimmer cycles through 100 fantasy status lines ("Fighting the dragon…", "Opening the treasure chest…") every few seconds, with elapsed time. It steps aside whenever the model streams text.
 - **Palette:** Plexar orange gradient for the title, accents and the active mode; gunmetal for frames. `NO_COLOR` turns colors off.
 - **`!` means permission.** The attention mark and the `!` prompt marker appear only when the user is asked to grant something: folder trust and tool approvals. Other choices use `?`.

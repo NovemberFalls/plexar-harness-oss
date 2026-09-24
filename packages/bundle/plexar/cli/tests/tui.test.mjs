@@ -93,6 +93,32 @@ await grow;
 const echoed = emulate(out, 60).filter((l) => l.startsWith('›') || l.startsWith('  '));
 check('echo wraps indented under the chevron', echoed.length >= 2 && echoed.every((l) => l.length <= 60) && echoed[1].startsWith('  '), emulate(out, 60).join('\n'));
 
+// Keyboard shortcuts: ? panel, word editing, y/n answers.
+out = '';
+const keysRead = composer.read();
+dispatchKey('?', { name: '?' });
+const panel = emulate(out, 60);
+check('? on an empty line opens the shortcuts panel', panel.some((l) => l.includes('ctrl+w')) && panel.every((l) => l.length <= 60), panel.join('\n'));
+for (const ch of 'fix the build now') dispatchKey(ch, { name: ch === ' ' ? 'space' : ch });
+check('typing closes the panel and keeps the text', !emulate(out, 60).some((l) => l.includes('ctrl+w')) && composer.line === 'fix the build now', composer.line);
+dispatchKey('\x17', { name: 'w', ctrl: true });
+check('ctrl+w deletes the previous word', composer.line === 'fix the build ', JSON.stringify(composer.line));
+dispatchKey('', { name: 'left', ctrl: true });
+dispatchKey('', { name: 'left', ctrl: true });
+check('ctrl+left jumps words', composer.pos === 4, String(composer.pos));
+dispatchKey('\x0b', { name: 'k', ctrl: true });
+check('ctrl+k deletes to the end', composer.line === 'fix ', JSON.stringify(composer.line));
+dispatchKey('', { name: 'return' });
+await keysRead;
+out = '';
+const yes = select({ title: 'Allow bash?', icon: '!', options: ['Allow once', 'Reject'], out: sink });
+dispatchKey('n', { name: 'n' });
+check('n picks the reject option', (await yes) === 1);
+check('y/n hint shown for yes/no prompts', emulate(out, 60).join('\n').includes('y/n') || out.includes('y/n'));
+const trust2 = select({ title: 'Trust this folder?', options: ['Yes, trust it', 'No, exit'], out: sink });
+dispatchKey('y', { name: 'y' });
+check('y picks the yes option', (await trust2) === 0);
+
 const { Renderer } = await import(`${cli}render.mjs`);
 let rendered = '';
 const renderer = new Renderer({ out: { write: (s) => { rendered += s; } }, columns: () => 50 });
