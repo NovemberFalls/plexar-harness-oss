@@ -139,6 +139,21 @@
     shellConfinement: none
     # With no confining shell the default cannot be inferred from the executor.
     defaultPreset: !!js process.env.DSH_PERMISSION_MODE ?? 'workspace-write'
+    # A row's config replaces the base row's config, so the table is restated in full:
+    # the three CLI modes (ask / auto-edit / full-access), in that order.
+    presets:
+      read-only:
+        sandbox: read-only
+        approval: ask
+        description: Asks before every edit and every command.
+      workspace-write:
+        sandbox: workspace-write
+        approval: ask
+        description: Edits in this folder freely; asks before commands and outside edits.
+      danger-full-access:
+        sandbox: danger-full-access
+        approval: never
+        description: Never asks.
 - insert:
     - id: plexar-bash-local
       name: '@deepseek-ai/dsh-bash-local'
