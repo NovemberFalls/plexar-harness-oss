@@ -22,11 +22,9 @@
 # plugin tool (tool-plugin-manager) stays off.
 - id: plugin-manager
   disabled: false
-# Features replaces the raw plugin views: no Plugins sidebar page, no Built-in plugins
-# settings page. The plugin-manager Host service stays on for the Features toggles.
+# No Plugins sidebar page. Settings > Built-in plugins stays until Features carries a
+# toggle for every tool it lists.
 - id: ui-plugin-manager
-  disabled: true
-- id: ui-settings-plugin-inventory
   disabled: true
 - id: ui-settings-plugins
   disabled: true
