@@ -252,6 +252,13 @@
       config:
         checkIntervalMs: 3600000
 
+# ---- models service: exposes plexarModels over Remote for the Models settings page. Reads the
+# launcher's PLEXAR_HARNESS_ALL_MODELS snapshot; harmless (unavailable, empty lists) when unset,
+# so it is loaded unconditionally by both plexar-web and headless. N60.
+- insert:
+    - id: plexar-models
+      name: '@plexar/dsh-plexar/models'
+
 # ---- rig mid-session revocation (contract §10p): a /v1 403 whose body names
 # error.code "product_not_granted" means the rig revoked harness access after
 # sign-in; stop the turn without retry and surface the pinned copy instead of

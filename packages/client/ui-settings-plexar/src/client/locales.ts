@@ -27,6 +27,12 @@ export type FeaturesLocaleKey =
 export type UpdateLocaleKey =
   | 'available' | 'versions' | 'updateButton' | 'updating' | 'restartButton' | 'failed'
 
+/** Locale keys the Models section renders. */
+export type ModelsLocaleKey =
+  | 'nav' | 'title' | 'intro' | 'unavailable'
+  | 'group.chat' | 'group.classifiers'
+  | 'servingPill' | 'notServingPill' | 'imagesTag' | 'contextTag' | 'classifierTag'
+
 /** Locale keys the Credits section renders. */
 export type CreditsLocaleKey =
   | 'nav' | 'title' | 'thanksIntro' | 'thanksLink' | 'partsHeading'
@@ -142,6 +148,36 @@ export const updateZh: Record<UpdateLocaleKey, string> = {
   updating: '正在更新…',
   restartButton: '重启以完成',
   failed: '更新失败',
+}
+
+/** English Models copy. */
+export const modelsEn: Record<ModelsLocaleKey, string> = {
+  nav: 'Plexar models',
+  title: 'Models',
+  intro: "The models your Plexar account can use. Pick a chat model in the composer; classifiers run inside Plexar and can't be chosen as a chat model.",
+  unavailable: "Model details aren't available right now. Sign in, or check your connection to Plexar.",
+  'group.chat': 'Chat models',
+  'group.classifiers': 'Classifiers',
+  servingPill: 'Serving',
+  notServingPill: 'Not serving',
+  imagesTag: 'Images',
+  contextTag: '{n}K context',
+  classifierTag: 'Classifier',
+}
+
+/** Simplified Chinese Models copy. */
+export const modelsZh: Record<ModelsLocaleKey, string> = {
+  nav: 'Plexar 模型',
+  title: '模型',
+  intro: '你的 Plexar 账户可使用的模型。在输入框中选择对话模型；分类模型在 Plexar 内部运行，不能作为对话模型选择。',
+  unavailable: '暂时无法获取模型详情。请登录，或检查与 Plexar 的连接。',
+  'group.chat': '对话模型',
+  'group.classifiers': '分类模型',
+  servingPill: '服务中',
+  notServingPill: '未服务',
+  imagesTag: '支持图片',
+  contextTag: '{n}K 上下文',
+  classifierTag: '分类模型',
 }
 
 /** English Credits copy. */

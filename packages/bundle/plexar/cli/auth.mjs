@@ -225,7 +225,10 @@ export async function logout() {
 /**
  * The entitlement gate the launcher runs before starting any Host.
  * @param {{fetchMeFn?: typeof fetchMe, resolveKeyFn?: typeof resolveKey}} [deps] - injected for tests.
- * @returns {Promise<{ok: true, key: string} | {ok: false, message: string, exitCode: number}>}
+ * @returns {Promise<{ok: true, key: string, models?: object[], allModels?: object[]} | {ok: false, message: string, exitCode: number}>}
+ *   `models` is the serving chat models only (for the provider's model list); `allModels` is the
+ *   full, unfiltered `/me` models array (chat and classifier, serving and not), for the Models
+ *   settings page. Both are present only when `/me` answered 200 with a `models` array.
  */
 export async function checkGate({ fetchMeFn = fetchMe, resolveKeyFn = resolveKey } = {}) {
   const resolved = resolveKeyFn();
@@ -243,7 +246,15 @@ export async function checkGate({ fetchMeFn = fetchMe, resolveKeyFn = resolveKey
   if (!me.body.entitled) return { ok: false, message: reasonCopy(me.body.reason), exitCode: 1 };
   // Serving chat models only; classifiers are not chat models and stay out of the pickers.
   const models = Array.isArray(me.body.models) ? me.body.models.filter(m => m.kind === 'chat' && m.serving === true) : undefined;
-  return models === undefined ? { ok: true, key: resolved.key } : { ok: true, key: resolved.key, models };
+  // The full, unfiltered /me models array (chat and classifier, serving and not), for the Models
+  // settings page; distinct from `models` above, which is the chat-picker's narrower slice.
+  const allModels = Array.isArray(me.body.models) ? me.body.models : undefined;
+  return {
+    ok: true,
+    key: resolved.key,
+    ...models === undefined ? {} : { models },
+    ...allModels === undefined ? {} : { allModels },
+  };
 }
 
 /** Commands that skip the entitlement gate. */

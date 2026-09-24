@@ -100,6 +100,27 @@ test('checkGate: entitled passes on only serving chat models', async () => {
   assert.deepEqual(result.models, [models[0]]);
 });
 
+test('checkGate: entitled also passes the full, unfiltered models array as allModels', async () => {
+  const models = [
+    { id: 'chat-up', kind: 'chat', serving: true },
+    { id: 'chat-down', kind: 'chat', serving: false },
+    { id: 'signal', kind: 'classifier', serving: true },
+  ]
+  const result = await checkGate({
+    resolveKeyFn: () => ({ key: 'the-key', source: 'keyring' }),
+    fetchMeFn: async () => ({ status: 200, body: { entitled: true, reason: null, models } }),
+  });
+  assert.deepEqual(result.allModels, models);
+});
+
+test('checkGate: entitled with no models field on the body sets neither models nor allModels', async () => {
+  const result = await checkGate({
+    resolveKeyFn: () => ({ key: 'the-key', source: 'keyring' }),
+    fetchMeFn: async () => ({ status: 200, body: { entitled: true, email: 'a@b.com' } }),
+  });
+  assert.deepEqual(result, { ok: true, key: 'the-key' });
+});
+
 test('reasonCopy: an unlisted reason falls back to the product_not_granted copy', () => {
   assert.equal(reasonCopy('some_future_reason'), REASON_COPY.product_not_granted);
   assert.equal(reasonCopy(null), REASON_COPY.product_not_granted);

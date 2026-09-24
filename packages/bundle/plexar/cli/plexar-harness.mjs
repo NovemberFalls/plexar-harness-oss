@@ -676,6 +676,8 @@ async function passGate() {
   process.env.PLEXAR_HARNESS_KEY = gate.key;
   // Read by the plexar provider's model list in cordis.patch.yml.
   if (gate.models !== undefined) process.env.PLEXAR_HARNESS_MODELS = JSON.stringify(gate.models);
+  // Read by the plexarModels Host Remote (src/models.ts) for the Models settings page.
+  if (gate.allModels !== undefined) process.env.PLEXAR_HARNESS_ALL_MODELS = JSON.stringify(gate.allModels);
   return true;
 }
 

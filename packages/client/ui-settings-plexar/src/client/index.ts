@@ -24,19 +24,23 @@ import type { BundleInfo, PluginInfo, SettingsNamespaceView } from '@deepseek-ai
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import plexarUpdateRemote from '@plexar/dsh-plexar/remote'
 import type { UpdateStatus } from '@plexar/dsh-plexar/update'
+import type { PlexarModelsView } from '@plexar/dsh-plexar/models'
 import { FeaturesSection } from './FeaturesSection.tsx'
 import type { FeaturesSectionInjected, FeatureGroupRows, FeatureRow, FeaturesState } from './FeaturesSection.tsx'
 import { CreditsSection } from './CreditsSection.tsx'
+import { ModelsSection } from './ModelsSection.tsx'
+import type { ModelsSectionInjected, ModelsState } from './ModelsSection.tsx'
 import { UpdateNotice } from './UpdateNotice.tsx'
 import type { UpdateNoticeInjected, UpdateNoticeState } from './UpdateNotice.tsx'
 import { FEATURE_GROUPS } from './catalog.ts'
 // Type-only: the ctx.plexarAurora Context merge (provided by the Plexar brand plugin, when loaded).
 import type {} from '@plexar/dsh-client-ui-brand/client'
 import type { FeatureSpec } from './catalog.ts'
-import { featuresEn, featuresZh, creditsEn, creditsZh, updateEn, updateZh } from './locales.ts'
+import { featuresEn, featuresZh, creditsEn, creditsZh, modelsEn, modelsZh, updateEn, updateZh } from './locales.ts'
 import type { FeaturesLocaleKey } from './locales.ts'
 
 export type { FeatureGroupRows, FeatureRow, FeaturesSectionInjected, FeaturesState } from './FeaturesSection.tsx'
+export type { ModelsSectionInjected, ModelsState, ModelRow as ModelsModelRow } from './ModelsSection.tsx'
 export type { UpdateNoticeInjected, UpdateNoticeState } from './UpdateNotice.tsx'
 export { FEATURE_GROUPS } from './catalog.ts'
 export type { FeatureGroup, FeatureSpec } from './catalog.ts'
@@ -45,6 +49,8 @@ export type { FeatureGroup, FeatureSpec } from './catalog.ts'
 const FEATURES_NS = 'settings.plexar.features'
 /** Dictionary namespace for the Credits section. */
 const CREDITS_NS = 'settings.plexar.credits'
+/** Dictionary namespace for the Models section. */
+const MODELS_NS = 'settings.plexar.models'
 /** Dictionary namespace for the sidebar update notice. */
 const UPDATE_NS = 'settings.plexar.update'
 /** Poll interval for the sidebar update notice, in milliseconds. */
@@ -275,27 +281,80 @@ class UpdateController {
   }
 }
 
+/** Project a Host {@link PlexarModelsView} into the section's render state. */
+function projectModelsView(view: PlexarModelsView): ModelsState {
+  return view.source === 'unavailable' ? { status: 'unavailable' } : { status: 'ready', chat: view.chat, classifiers: view.classifiers }
+}
+
 /**
- * Register the sidebar update notice above Settings. Split out because it
- * mounts its own Remote contribution ({@link plexarUpdateRemote}) and needs
- * `remote.plexarUpdate` ready before it registers, unlike the Features and
- * Credits sections above, whose Remote namespaces this package already
- * statically injects.
+ * Reads the Host `plexarModels` Remote once on first render; the roster does
+ * not change over the Host's lifetime, so there is nothing to poll.
+ */
+class ModelsController {
+  private read: ModelsState = { status: 'loading' }
+  private loaded = false
+  private listeners = new Set<() => void>()
+
+  constructor(private readonly ctx: ClientContext) {}
+
+  /** Build the face the Models section slot entry injects. */
+  inject(): ModelsSectionInjected {
+    return {
+      hooks: {
+        models: {
+          getSnapshot: () => this.read,
+          subscribe: (listener) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } },
+        },
+      },
+      ensure: () => { if (!this.loaded) { this.loaded = true; void this.load() } },
+    }
+  }
+
+  private notify(): void {
+    for (const listener of this.listeners) listener()
+  }
+
+  private async load(): Promise<void> {
+    const result = await this.ctx.remote.plexarModels.list()
+    this.read = result.ok ? projectModelsView(result.value) : { status: 'unavailable' }
+    this.notify()
+  }
+}
+
+/**
+ * Register the sidebar update notice and the Models section. Split out
+ * because both mount the package's Remote contribution ({@link plexarUpdateRemote},
+ * which carries every `TypertRemoteService` this package declares, `plexarUpdate`
+ * and `plexarModels` alike) and need `remote.plexarUpdate` / `remote.plexarModels`
+ * ready before they register, unlike the Features and Credits sections above,
+ * whose Remote namespaces this package already statically injects.
  * @param ctx - the browser plugin context.
  * @returns disposer joining UI and Remote withdrawal.
  */
-async function registerUpdateNotice(ctx: ClientContext): Promise<() => Promise<void>> {
+async function registerRemoteSections(ctx: ClientContext): Promise<() => Promise<void>> {
   const disposeRemote = await ctx.remote.$mount(plexarUpdateRemote as TypertRemoteContribution)
-  const ui = ctx.inject(['remote.plexarUpdate', 'slots', 'locale'], (child) => {
+  const ui = ctx.inject(['remote.plexarUpdate', 'remote.plexarModels', 'slots', 'locale'], (child) => {
     child.effect(() => child.locale.register(UPDATE_NS, { en: updateEn, zh: updateZh }), 'ui-settings-plexar: update dictionaries')
-    const controller = new UpdateController(child)
-    child.effect(() => controller.start(), 'ui-settings-plexar: update poll')
+    const updateController = new UpdateController(child)
+    child.effect(() => updateController.start(), 'ui-settings-plexar: update poll')
     child.slots.inject('sidebar.footer.action', () => child.slots.register({
       name: 'sidebar.footer.action',
       id: 'plexar-update',
       locale: UPDATE_NS,
-      inject: () => controller.inject(),
+      inject: () => updateController.inject(),
     }, UpdateNotice))
+
+    child.effect(() => child.locale.register(MODELS_NS, { en: modelsEn, zh: modelsZh }), 'ui-settings-plexar: models dictionaries')
+    const tModels = child.locale.bind(MODELS_NS)
+    const modelsController = new ModelsController(child)
+    child.slots.inject('settings.section', () => child.slots.register({
+      name: 'settings.section',
+      id: 'plexar-models',
+      order: 30,
+      label: () => tModels('nav'),
+      locale: MODELS_NS,
+      inject: () => modelsController.inject(),
+    }, ModelsSection))
   })
   try {
     await ui
@@ -308,10 +367,11 @@ async function registerUpdateNotice(ctx: ClientContext): Promise<() => Promise<v
 }
 
 /**
- * Mount the Plexar Features and Credits settings sections and the sidebar
- * update notice.
+ * Mount the Plexar Features, Models, and Credits settings sections and the
+ * sidebar update notice.
  * @param ctx - the browser plugin context.
- * @returns disposer for the update notice's Remote mount and UI registration.
+ * @returns disposer for the Remote mount and UI registration shared by the
+ *   Models section and the update notice.
  */
 export async function apply(ctx: ClientContext): Promise<() => Promise<void>> {
   ctx.effect(() => ctx.locale.register(FEATURES_NS, { en: featuresEn, zh: featuresZh }), 'ui-settings-plexar: features dictionaries')
@@ -338,5 +398,5 @@ export async function apply(ctx: ClientContext): Promise<() => Promise<void>> {
     locale: CREDITS_NS,
   }, CreditsSection))
 
-  return await registerUpdateNotice(ctx)
+  return await registerRemoteSections(ctx)
 }

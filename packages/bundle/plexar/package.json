@@ -35,6 +35,10 @@
       "types": "./lib/types/update.d.ts",
       "default": "./lib/types/update.js"
     },
+    "./models": {
+      "types": "./lib/types/models.d.ts",
+      "default": "./lib/types/models.js"
+    },
     "./typert": {
       "types": "./lib/typert.host.d.ts",
       "default": "./lib/typert.host.js"
@@ -54,6 +58,7 @@
     "lib/types/feature-toggles.js",
     "lib/types/revocation.js",
     "lib/types/update.js",
+    "lib/types/models.js",
     "lib/typert.host.js",
     "lib/typert.host.d.ts",
     "lib/typert.remote-client.js",
