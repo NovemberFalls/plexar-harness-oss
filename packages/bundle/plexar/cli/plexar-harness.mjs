@@ -92,6 +92,7 @@ Options:
   -c, --continue      resume the newest session in this folder
   -r, --resume <id>   resume the given session
   -e, --effort <lvl>  reasoning effort: off | high | default
+      --model <id>    model for this session (value, name, or id after provider/)
   -m, --mode <mode>   permissions: ask | auto-edit | full-access
       --read-only     same as --mode ask
       --no-thinking   collapse thinking to one line
@@ -114,6 +115,23 @@ const COMMANDS = `Commands:
   /exit                 quit (Ctrl-D also quits)
 `;
 
+/** The model id inside an option value, which ACP encodes as a JSON `[provider, model]` pair. */
+function modelId(value) {
+  try {
+    const pair = JSON.parse(value);
+    return Array.isArray(pair) ? String(pair.at(-1)) : value;
+  } catch {
+    // Not JSON: the value is already a bare id.
+    return value;
+  }
+}
+
+/** A model option matching its value, display name, or bare model id. */
+function findModel(configOptions, arg) {
+  const lower = arg.toLowerCase();
+  return optionValues(configOptions, 'model').find((v) => v.value === arg || v.name.toLowerCase() === lower || modelId(v.value) === arg);
+}
+
 function parseCli() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -122,6 +140,7 @@ function parseCli() {
       continue: { type: 'boolean', short: 'c' },
       resume: { type: 'string', short: 'r' },
       effort: { type: 'string', short: 'e' },
+      model: { type: 'string' },
       mode: { type: 'string', short: 'm' },
       'read-only': { type: 'boolean' },
       'no-thinking': { type: 'boolean' },
@@ -195,6 +214,11 @@ class App {
     await this.startRuntime();
     await this.openSession();
     await this.applyMode();
+    if (this.args.model !== undefined) {
+      const match = findModel(this.configOptions, this.args.model);
+      if (!match) throw new Error(`unknown model ${this.args.model}; available: ${optionValues(this.configOptions, 'model').map((v) => modelId(v.value)).join(', ')}`);
+      await this.setOption('model', match.value, false);
+    }
     if (this.args.effort !== undefined) await this.setOption('reasoning_effort', EFFORTS[this.args.effort], false);
     if (this.tty) this.spinner.stop();
 
@@ -501,7 +525,7 @@ class App {
           values.forEach((v) => say(style.dim(`    ${v.name}  ${v.value}`)));
           return say('');
         }
-        const match = values.find((v) => v.value === arg || v.name.toLowerCase() === arg.toLowerCase());
+        const match = findModel(this.configOptions, arg);
         if (!match) return say(style.yellow(`  unknown model ${arg}\n`));
         return this.setOption('model', match.value, true);
       }

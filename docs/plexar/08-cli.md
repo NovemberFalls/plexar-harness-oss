@@ -39,6 +39,7 @@ plexar-harness acp            run the ACP profile on stdio for Plexar Studio (07
 | `-c`, `--continue` | Resume the newest persisted session for this folder. With none, it starts a new one and says so on stderr. |
 | `-r`, `--resume <id>` | Resume the given session. |
 | `-e`, `--effort <off\|high\|default>` | Set `reasoning_effort` before the first turn. `default` selects the provider default. |
+| `--model <id>` | Set the session model before the first turn. Matches the option value, its display name, or the bare model id (`qwen3.8-27b`). An unknown model exits 1 and lists the available ids. Automation passes it so its records name the model. |
 | `-m`, `--mode <ask\|auto-edit\|full-access>` | Permission mode for the session (see "Permission modes"). Default: the last mode chosen interactively, else `auto-edit`; `-p` defaults to `auto-edit`. |
 | `--read-only` | Same as `--mode ask`. |
 | `--no-thinking` | Collapse thinking to one `✻ thinking…` line per block. |
