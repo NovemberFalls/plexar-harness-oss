@@ -21,9 +21,6 @@
       "path": "../locale/tsconfig.client.json"
     },
     {
-      "path": "../ui-layout"
-    },
-    {
       "path": "../ui-renderer"
     },
     {

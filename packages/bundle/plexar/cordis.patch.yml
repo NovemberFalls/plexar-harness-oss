@@ -153,15 +153,18 @@
       read-only:
         sandbox: read-only
         approval: ask
+        name: Ask
         description: Asks before every edit and every command.
       workspace-write:
         sandbox: workspace-write
         approval: ask
+        name: Auto-edit
         description: Edits in this folder freely; asks before commands and outside edits.
       danger-full-access:
         sandbox: danger-full-access
         approval: never
-        description: Never asks.
+        name: Full access
+        description: 'Caution: runs every command and edit without asking, anywhere on this computer. Use only in a folder you can afford to lose.'
 - insert:
     - id: plexar-bash-local
       name: '@deepseek-ai/dsh-bash-local'
@@ -171,6 +174,21 @@
     - id: plexar-pwsh-local
       name: '@deepseek-ai/dsh-pwsh-local'
       disabled: !!js process.platform !== 'win32'
+    # Settings > Features tool switches. `off` is the user's setting (every feature on by default);
+    # each feature lists the tool names it hides from newly created agents.
+    - id: plexar-feature-toggles
+      name: '@plexar/dsh-plexar/feature-toggles'
+      config:
+        features:
+          shell: [bash, pwsh]
+          files: [read, read_image, write, edit, glob, grep]
+          webSearch: [web_search, web_fetch]
+          subagents: [subagent, subagent_fork, list_subagent_models, send_message, list_agents, interrupt_agent]
+          workflows: [workflow]
+          todos: [todo_write]
+          goals: [create_goal, get_goal, update_goal]
+          jobs: [job_output, job_kill, job_list]
+          skills: [skill]
     - id: plexar-command-approval
       name: '@plexar/dsh-plexar/command-approval'
       config:

@@ -22,6 +22,10 @@
     "./command-approval": {
       "types": "./lib/types/command-approval.d.ts",
       "default": "./lib/types/command-approval.js"
+    },
+    "./feature-toggles": {
+      "types": "./lib/types/feature-toggles.d.ts",
+      "default": "./lib/types/feature-toggles.js"
     }
   },
   "files": [
@@ -30,7 +34,8 @@
     "cordis.patch.yml",
     "lib/types/rename.js",
     "lib/types/git-bash.js",
-    "lib/types/command-approval.js"
+    "lib/types/command-approval.js",
+    "lib/types/feature-toggles.js"
   ],
   "license": "MIT",
   "dsh": {
@@ -53,6 +58,9 @@
     "@deepseek-ai/dsh-tools": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-sandbox-policy": "workspace:*",
+    "@deepseek-ai/dsh-scope": "workspace:*",
+    "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-settings": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~"
   },
   "peerDependencies": {
@@ -67,6 +75,9 @@
     "@deepseek-ai/dsh-tools": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-sandbox-policy": "workspace:*",
+    "@deepseek-ai/dsh-scope": "workspace:*",
+    "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-settings": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~"
   }
 }

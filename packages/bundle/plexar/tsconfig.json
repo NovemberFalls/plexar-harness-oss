@@ -36,6 +36,15 @@
       "path": "../../sandbox/sandbox-policy"
     },
     {
+      "path": "../../core/scope"
+    },
+    {
+      "path": "../../core/agent"
+    },
+    {
+      "path": "../../settings/settings"
+    },
+    {
       "path": "../../../vendor/schemastery"
     }
   ]

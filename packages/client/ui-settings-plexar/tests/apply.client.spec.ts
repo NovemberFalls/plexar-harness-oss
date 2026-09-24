@@ -1,8 +1,8 @@
-/** What the browser half registers, the Plexar bundle exclusion, and toggling wired to the Remote. */
+/** What the browser half registers, which catalog features become rows, and toggling wired to the Remote. */
 
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import type { BundleInfo } from '@deepseek-ai/dsh-api-remotes/client'
+import type { BundleInfo, PluginEntryId, PluginInfo } from '@deepseek-ai/dsh-api-remotes/client'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
@@ -26,6 +26,24 @@ const OTHER_BUNDLE: BundleInfo = {
   name: '@deepseek-ai/dsh-unknown-thing', enabled: true, installed: true, optional: true, removable: true, rows: [], overrides: [],
 }
 
+function plugin(moduleName: string, enabled: boolean, readOnly = false): PluginInfo {
+  const base = { entryId: `e-${moduleName}` as PluginEntryId, moduleName, enabled, fiberPhase: 'active' }
+  return (readOnly ? { ...base, readOnlyReason: 'unaddressable' } : { ...base, patchId: `p-${moduleName}` }) as PluginInfo
+}
+
+const PLUGINS: readonly PluginInfo[] = [
+  plugin('@deepseek-ai/dsh-browser-use', true),
+  plugin('@deepseek-ai/dsh-experimental-browser-use-playwright-mcp', false),
+  plugin('@deepseek-ai/dsh-tool-web', true, true),
+  plugin('@deepseek-ai/dsh-unknown-tool', true),
+]
+
+/** The Host tool-toggle namespace as `settings.describe` reports it. */
+const TOGGLES_VIEW = {
+  ns: 'plexar-feature-toggles',
+  value: { off: ['files'] },
+}
+
 async function benchSlots(bundles: readonly BundleInfo[] = [PLEXAR_BUNDLE, VOICE_BUNDLE, OTHER_BUNDLE]) {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
@@ -36,13 +54,17 @@ async function benchSlots(bundles: readonly BundleInfo[] = [PLEXAR_BUNDLE, VOICE
   ctx.provide('locale', locale)
   const setBundleEnabled = vi.fn(() => Promise.resolve(ok({ changed: true, application: 'applied', stage: 'enable', target: 'x' })))
   const listBundles = vi.fn(() => Promise.resolve(ok(bundles)))
+  const listPlugins = vi.fn(() => Promise.resolve(ok(PLUGINS)))
+  const setPluginEnabled = vi.fn(() => Promise.resolve(ok({ changed: true, application: 'applied', stage: 'enable', target: 'x' })))
+  const describe = vi.fn(() => Promise.resolve(ok({ writable: true, hasDocument: true, namespaces: [TOGGLES_VIEW] })))
+  const update = vi.fn(() => Promise.resolve(ok(TOGGLES_VIEW)))
   const inventory = { list: vi.fn(() => Promise.resolve(ok({ entries: [], managementAvailable: true }))) }
   new TestRemote(ctx, {
     pluginInventory: inventory,
-    pluginManager: { listBundles, setBundleEnabled },
+    pluginManager: { listBundles, setBundleEnabled, listPlugins, setPluginEnabled },
+    settings: { describe, update },
   })
-  ctx.provide('layout', { selectPanel: vi.fn() } as never)
-  return { ctx, slots, listBundles, setBundleEnabled, inventory }
+  return { ctx, slots, listBundles, setBundleEnabled, setPluginEnabled, update, inventory }
 }
 
 /** The Settings shell's section slot, as its owner declares it. */
@@ -59,13 +81,22 @@ function featuresFace(raw: Record<string, unknown>): FeaturesSectionInjected {
   return raw
 }
 
+/** Mount the Features face and wait for its first Host read. */
+async function readyFace(slots: SlotRegistry): Promise<FeaturesSectionInjected> {
+  const features = slots.entries('settings.section').find(entry => entry.options.id === 'plexar-features')!
+  const face = featuresFace(features.inject!())
+  face.ensure()
+  await vi.waitFor(() => { expect(face.hooks.features.getSnapshot().status).toBe('ready') })
+  return face
+}
+
 function isFeaturesFace(raw: Record<string, unknown>): raw is Record<string, unknown> & FeaturesSectionInjected {
   return typeof raw.ensure === 'function' && typeof raw.hooks === 'object' && raw.hooks !== null
 }
 
 describe('ui-settings-plexar apply', () => {
   it('declares the services it uses', () => {
-    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.pluginManager', 'remote.pluginInventory', 'layout'])
+    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.pluginManager', 'remote.pluginInventory', 'remote.settings'])
   })
 
   it('registers a Features section and a Credits section', async () => {
@@ -84,37 +115,64 @@ describe('ui-settings-plexar apply', () => {
     expect(resolveSlotLabel(credits.options.label)).toBe('Credits')
   })
 
-  it('lists only known features: foundations, Plexar and unknown bundles get no toggle', async () => {
-    const { ctx, slots, listBundles } = await benchSlots()
+  it('shows catalog features present in the profile, grouped', async () => {
+    const { ctx, slots } = await benchSlots()
     declareRoot(slots)
     await ctx.plugin({ inject: [...inject], apply }).await()
+    const face = await readyFace(slots)
 
-    const features = slots.entries('settings.section').find(entry => entry.options.id === 'plexar-features')!
-    const face = featuresFace(features.inject!())
-    face.ensure()
-    await vi.waitFor(() => { expect(listBundles).toHaveBeenCalled() })
-    await vi.waitFor(() => { expect(face.hooks.features.getSnapshot().status).toBe('ready') })
-
-    const rows = face.hooks.features.getSnapshot().rows
-    expect(rows.map(row => row.packageName)).toEqual(['@deepseek-ai/dsh-experimental-voice-input-bundle'])
-    const voice = rows[0]!
-    expect(voice.name).toBe('Voice input')
-    expect(voice.description).toContain('never leaves the machine')
-    expect(voice.needsDownload).toBe(false)
+    const groups = face.hooks.features.getSnapshot().groups
+    expect(groups.map(group => [group.title, group.rows.map(row => [row.id, row.enabled])])).toEqual([
+      ['Coding', [['shell', true], ['files', false]]],
+      ['Web', [['webSearch', true], ['browser', true]]],
+      ['Helper agents', [['subagents', true], ['workflows', true]]],
+      ['Planning', [['todos', true], ['goals', true]]],
+      ['Background work', [['jobs', true], ['skills', true]]],
+      ['Input', [['voiceInput', false]]],
+    ])
+    expect(groups[0]!.rows[0]!.name).toBe('Terminal commands')
+    expect(groups.at(-1)!.rows[0]!.description).toContain('never leaves the machine')
   })
 
-  it('toggling a row calls pluginManager.setBundleEnabled with the row\'s package name', async () => {
+  it('turns a tool feature off by adding it to the Host off setting', async () => {
+    const { ctx, slots, update } = await benchSlots()
+    declareRoot(slots)
+    await ctx.plugin({ inject: [...inject], apply }).await()
+    const face = await readyFace(slots)
+
+    face.setEnabled('shell', false)
+    await vi.waitFor(() => { expect(update).toHaveBeenCalledWith('plexar-feature-toggles', { off: ['files', 'shell'] }, undefined) })
+  })
+
+  it('turns a tool feature on by removing it from the Host off setting', async () => {
+    const { ctx, slots, update } = await benchSlots()
+    declareRoot(slots)
+    await ctx.plugin({ inject: [...inject], apply }).await()
+    const face = await readyFace(slots)
+
+    face.setEnabled('files', true)
+    await vi.waitFor(() => { expect(update).toHaveBeenCalledWith('plexar-feature-toggles', { off: [] }, undefined) })
+  })
+
+  it('switches a plugin feature by setting every one of its plugins that differs', async () => {
+    const { ctx, slots, setPluginEnabled } = await benchSlots()
+    declareRoot(slots)
+    await ctx.plugin({ inject: [...inject], apply }).await()
+    const face = await readyFace(slots)
+
+    face.setEnabled('browser', true)
+    await vi.waitFor(() => { expect(setPluginEnabled).toHaveBeenCalledTimes(1) })
+    expect(setPluginEnabled).toHaveBeenCalledWith('e-@deepseek-ai/dsh-experimental-browser-use-playwright-mcp', true)
+  })
+
+  it('switches a bundle feature through setBundleEnabled', async () => {
     const { ctx, slots, setBundleEnabled } = await benchSlots()
     declareRoot(slots)
     await ctx.plugin({ inject: [...inject], apply }).await()
+    const face = await readyFace(slots)
 
-    const features = slots.entries('settings.section').find(entry => entry.options.id === 'plexar-features')!
-    const face = featuresFace(features.inject!())
-    face.ensure()
-    await vi.waitFor(() => { expect(face.hooks.features.getSnapshot().status).toBe('ready') })
-
-    face.setEnabled('@deepseek-ai/dsh-unknown-thing', false)
-    await vi.waitFor(() => { expect(setBundleEnabled).toHaveBeenCalledWith('@deepseek-ai/dsh-unknown-thing', false) })
+    face.setEnabled('voiceInput', true)
+    await vi.waitFor(() => { expect(setBundleEnabled).toHaveBeenCalledWith('@deepseek-ai/dsh-experimental-voice-input-bundle', true) })
   })
 
   it('collapses both sections on teardown', async () => {

@@ -6,10 +6,20 @@
 /** Locale keys the Features section renders. */
 export type FeaturesLocaleKey =
   | 'nav' | 'title' | 'intro' | 'empty' | 'loading' | 'unavailable'
-  | 'settingUp' | 'needsDownload'
+  | 'settingUp'
   | 'feature.voiceInput.name' | 'feature.voiceInput.description'
   | 'feature.browserUse.name' | 'feature.browserUse.description'
   | 'feature.agentTeams.name' | 'feature.agentTeams.description'
+  | 'feature.shell.name' | 'feature.shell.description'
+  | 'feature.files.name' | 'feature.files.description'
+  | 'feature.webSearch.name' | 'feature.webSearch.description'
+  | 'feature.subagents.name' | 'feature.subagents.description'
+  | 'feature.workflows.name' | 'feature.workflows.description'
+  | 'feature.todos.name' | 'feature.todos.description'
+  | 'feature.goals.name' | 'feature.goals.description'
+  | 'feature.jobs.name' | 'feature.jobs.description'
+  | 'feature.skills.name' | 'feature.skills.description'
+  | 'group.coding' | 'group.web' | 'group.helpers' | 'group.planning' | 'group.background' | 'group.input'
   | 'showDetails' | 'hideDetails'
 
 /** Locale keys the Credits section renders. */
@@ -17,45 +27,45 @@ export type CreditsLocaleKey =
   | 'nav' | 'title' | 'thanksIntro' | 'thanksLink' | 'partsHeading'
   | 'part.cordis' | 'part.sensevoice' | 'part.playwright' | 'part.tauri'
 
-/**
- * The features users may switch, keyed by exact package name. Only these
- * bundles get a toggle: profile layers (base, web-app, headless, the SDK and
- * ACP apps) and Plexar's own bundle are foundations, never features.
- */
-export const KNOWN_FEATURE_BUNDLES: Record<string, { nameKey: FeaturesLocaleKey; descriptionKey: FeaturesLocaleKey }> = {
-  '@deepseek-ai/dsh-experimental-voice-input-bundle': {
-    nameKey: 'feature.voiceInput.name',
-    descriptionKey: 'feature.voiceInput.description',
-  },
-  '@deepseek-ai/dsh-browser-use': {
-    nameKey: 'feature.browserUse.name',
-    descriptionKey: 'feature.browserUse.description',
-  },
-  '@deepseek-ai/dsh-experimental-agent-team-profile': {
-    nameKey: 'feature.agentTeams.name',
-    descriptionKey: 'feature.agentTeams.description',
-  },
-}
-
-/** The package name of the bundle carrying voice input, used for the setup-flow fallback. */
-export const VOICE_INPUT_BUNDLE_NAME = '@deepseek-ai/dsh-experimental-voice-input-bundle'
-
 /** English Features copy. */
 export const featuresEn: Record<FeaturesLocaleKey, string> = {
   nav: 'Features',
   title: 'Features',
-  intro: 'Turn optional Plexar features on or off. Hover a feature for details.',
+  intro: 'Turn Plexar features on or off. Open a feature for details.',
   empty: 'No optional features are available in this deployment.',
   loading: 'Loading features…',
   unavailable: 'Features are unavailable without a managed profile.',
   settingUp: 'Setting up…',
-  needsDownload: 'Needs a one-time download',
   'feature.voiceInput.name': 'Voice input',
   'feature.voiceInput.description': 'Adds a microphone beside Send. Speak, press Stop, and your words appear in the message box to edit before sending. Speech is transcribed on this computer by a small local model (about 240 MB, downloaded once); audio never leaves the machine.',
   'feature.browserUse.name': 'Browser',
   'feature.browserUse.description': 'Lets the agent open a real Chromium browser: visit pages, click, fill forms, take screenshots and read console output. Useful for testing web apps and checking what a page actually shows.',
   'feature.agentTeams.name': 'Agent Teams',
   'feature.agentTeams.description': 'Experimental. Lets the agent start a small team of helper agents that share a task board and work on parts of a job in parallel. Uses more of the model and takes longer; best for large, splittable tasks.',
+  'group.coding': 'Coding',
+  'group.web': 'Web',
+  'group.helpers': 'Helper agents',
+  'group.planning': 'Planning',
+  'group.background': 'Background work',
+  'group.input': 'Input',
+  'feature.shell.name': 'Terminal commands',
+  'feature.shell.description': 'Lets the agent run commands in Bash (and PowerShell on Windows): builds, tests, git, package managers. In Ask mode every command waits for your approval; Full access runs them without asking.',
+  'feature.files.name': 'Files',
+  'feature.files.description': 'Lets the agent read, search, create and edit files in the workspace. Edits show as green and red diffs. Turning this off leaves the agent able to talk but not to change your code.',
+  'feature.webSearch.name': 'Web search and fetch',
+  'feature.webSearch.description': 'Lets the agent search the web and read pages by URL, for documentation, error messages and current information.',
+  'feature.subagents.name': 'Helper agents',
+  'feature.subagents.description': 'Lets the agent hand a self-contained piece of work, like a code search or a review, to a helper agent that reports back. Keeps the main conversation focused on long tasks.',
+  'feature.workflows.name': 'Workflows',
+  'feature.workflows.description': 'Lets the agent write a short script that runs several helper agents in order or in parallel, for repeatable multi-step jobs.',
+  'feature.todos.name': 'To-do list',
+  'feature.todos.description': 'Lets the agent keep a visible checklist of the steps in a task and tick them off as it works.',
+  'feature.goals.name': 'Goals',
+  'feature.goals.description': 'Lets you set a goal the agent keeps working toward over several rounds, checking its own progress until the goal is met or it needs you.',
+  'feature.jobs.name': 'Background jobs',
+  'feature.jobs.description': 'Lets the agent start long-running commands, like dev servers or watch builds, in the background and check on them later.',
+  'feature.skills.name': 'Skills',
+  'feature.skills.description': 'Lets the agent load skill guides from your workspace and profile: step-by-step instructions for specific jobs, used only when relevant.',
   showDetails: 'Show details',
   hideDetails: 'Hide details',
 }
@@ -64,18 +74,41 @@ export const featuresEn: Record<FeaturesLocaleKey, string> = {
 export const featuresZh: Record<FeaturesLocaleKey, string> = {
   nav: '功能',
   title: '功能',
-  intro: '打开或关闭可选的 Plexar 功能。将鼠标悬停在功能上可查看详情。',
+  intro: '打开或关闭 Plexar 功能。展开功能可查看详情。',
   empty: '此部署没有可用的可选功能。',
   loading: '正在加载功能…',
   unavailable: '没有受管配置文件时无法使用功能。',
   settingUp: '正在设置…',
-  needsDownload: '需要一次性下载',
   'feature.voiceInput.name': '语音输入',
   'feature.voiceInput.description': '在发送按钮旁添加麦克风。说话后点击停止，文字会出现在输入框中供编辑后发送。语音由本机上的小型本地模型转写（约 240 MB，只下载一次），音频不会离开本机。',
   'feature.browserUse.name': '浏览器',
   'feature.browserUse.description': '允许代理打开真实的 Chromium 浏览器：访问页面、点击、填写表单、截图并读取控制台输出。适合测试网页应用，查看页面实际显示的内容。',
   'feature.agentTeams.name': '代理团队',
   'feature.agentTeams.description': '实验功能。允许代理启动一个小型助手团队，共享任务看板，并行处理任务的不同部分。会消耗更多模型用量、耗时更长，适合大型、可拆分的任务。',
+  'group.coding': '编程',
+  'group.web': '网络',
+  'group.helpers': '助手代理',
+  'group.planning': '规划',
+  'group.background': '后台工作',
+  'group.input': '输入',
+  'feature.shell.name': '终端命令',
+  'feature.shell.description': '允许代理在 Bash（Windows 上也可用 PowerShell）中运行命令：构建、测试、git、包管理器。在询问模式下每条命令都需你批准；完全访问模式下直接运行。',
+  'feature.files.name': '文件',
+  'feature.files.description': '允许代理读取、搜索、创建和编辑工作区中的文件。修改以绿色和红色差异显示。关闭后代理只能对话，无法修改代码。',
+  'feature.webSearch.name': '网页搜索与抓取',
+  'feature.webSearch.description': '允许代理搜索网络并按网址读取页面，用于查阅文档、错误信息和最新资料。',
+  'feature.subagents.name': '助手代理',
+  'feature.subagents.description': '允许代理把独立的工作（如代码搜索或审查）交给助手代理完成并汇报，使长任务中的主对话保持专注。',
+  'feature.workflows.name': '工作流',
+  'feature.workflows.description': '允许代理编写简短脚本，按顺序或并行运行多个助手代理，处理可重复的多步骤任务。',
+  'feature.todos.name': '待办清单',
+  'feature.todos.description': '允许代理维护可见的任务步骤清单，并在工作时逐项勾选。',
+  'feature.goals.name': '目标',
+  'feature.goals.description': '允许你设定一个目标，代理会多轮持续推进并自查进度，直到目标完成或需要你介入。',
+  'feature.jobs.name': '后台任务',
+  'feature.jobs.description': '允许代理在后台启动长时间运行的命令（如开发服务器或监视构建），稍后再查看。',
+  'feature.skills.name': '技能',
+  'feature.skills.description': '允许代理加载工作区和配置文件中的技能指南：针对特定工作的分步说明，仅在相关时使用。',
   showDetails: '显示详情',
   hideDetails: '隐藏详情',
 }

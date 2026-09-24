@@ -1,17 +1,13 @@
 /**
- * Plexar Settings sections, browser half: a Features toggle list over the
- * profile's optional bundles (excluding the Plexar branding bundle, which is
- * never a switchable feature) and a Credits page. Both register into the
- * `settings.section` slot the same way the shipped General and Built-in
- * plugins sections do.
+ * Plexar Settings sections, browser half: a grouped Features toggle list (see
+ * FEATURE_GROUPS) and a Credits page. Both register into the `settings.section`
+ * slot the same way the shipped General and Built-in plugins sections do.
  *
- * Features reuses the exact `pluginManager` and `pluginInventory` Remote
- * methods the Plugins page uses (`listBundles`, `setBundleEnabled`); it adds
- * no Host-side API of its own. The voice-input bundle's one-time model
- * download is triggered from the Plugins page's own "Download and prepare"
- * action; this package has no Remote method to detect model readiness or
- * start that download directly, so it instead opens the Plugins page, where
- * the existing action lives (`openDownload`).
+ * Tool features read and write the `off` setting of the Host
+ * `plexar-feature-toggles` plugin through `settings.describe` / `settings.update`.
+ * Bundle and plugin features reuse the `pluginManager` Remote methods the
+ * Plugins page uses (`listBundles` / `setBundleEnabled`, `listPlugins` /
+ * `setPluginEnabled`). It adds no Host-side API of its own.
  */
 
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
@@ -21,72 +17,74 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // Type-only: the ctx.remote Context merge.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-// Type-only: ctx.layout, used to open the Plugins page for the download fallback.
-import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
-import type { BundleInfo } from '@deepseek-ai/dsh-api-remotes/client'
-import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
+import type { BundleInfo, PluginInfo, SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
 import { FeaturesSection } from './FeaturesSection.tsx'
-import type { FeaturesSectionInjected, FeatureRow, FeaturesState } from './FeaturesSection.tsx'
+import type { FeaturesSectionInjected, FeatureGroupRows, FeatureRow, FeaturesState } from './FeaturesSection.tsx'
 import { CreditsSection } from './CreditsSection.tsx'
-import { KNOWN_FEATURE_BUNDLES, featuresEn, featuresZh, creditsEn, creditsZh } from './locales.ts'
+import { FEATURE_GROUPS } from './catalog.ts'
+import type { FeatureSpec } from './catalog.ts'
+import { featuresEn, featuresZh, creditsEn, creditsZh } from './locales.ts'
 import type { FeaturesLocaleKey } from './locales.ts'
 
-export type { FeatureRow, FeaturesSectionInjected, FeaturesState } from './FeaturesSection.tsx'
-
-/** The plexar branding bundle's exact package id: never a switchable feature. */
-const PLEXAR_BUNDLE_NAME = '@plexar/dsh-plexar'
-
-/** The Plugins page's own panel id, opened for the voice-input download fallback. */
-const PLUGINS_PANEL_ID = 'plugins' as MainPanelId
+export type { FeatureGroupRows, FeatureRow, FeaturesSectionInjected, FeaturesState } from './FeaturesSection.tsx'
+export { FEATURE_GROUPS } from './catalog.ts'
+export type { FeatureGroup, FeatureSpec } from './catalog.ts'
 
 /** Dictionary namespace for the Features section. */
 const FEATURES_NS = 'settings.plexar.features'
 /** Dictionary namespace for the Credits section. */
 const CREDITS_NS = 'settings.plexar.credits'
 
+/** Settings namespace of the Host `plexar-feature-toggles` plugin. */
+const TOGGLES_NS = 'plexar-feature-toggles'
+
 /** Required services (cordis fiber inject). */
 export const inject = [
-  'slots', 'locale', 'remote', 'remote.pluginManager', 'remote.pluginInventory', 'layout',
+  'slots', 'locale', 'remote', 'remote.pluginManager', 'remote.pluginInventory', 'remote.settings',
 ]
-
-/**
- * Compact a package name to what a person calls it: the unscoped name
- * without the harness prefixes (mirrors ui-plugin-manager's own `shortName`).
- * @param name - the package name.
- * @returns the unscoped name without the harness prefixes.
- */
-function shortName(name: string): string {
-  const unscoped = name.startsWith('@') ? name.slice(name.indexOf('/') + 1) : name
-  return unscoped.replace(/^dsh-(?:host-|client-)?/, '')
-}
-
-/** Friendly display text for a bundle not in the known-features map: derived from its package id, never the raw id. */
-function fallbackName(packageName: string): string {
-  return shortName(packageName)
-    .split(/[-_]/)
-    .filter(part => part.length > 0)
-    .map(part => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ')
-}
 
 /** Translate seat for the Features namespace. */
 type Translate = (key: FeaturesLocaleKey) => string
 
-/** One bundle read, kept until the next read or locale change invalidates it. */
-type BundlesRead = { readonly status: 'loading' | 'unavailable'; readonly bundles?: undefined }
-  | { readonly status: 'ready'; readonly bundles: readonly BundleInfo[] }
+/** One Host read, kept until the next read or locale change invalidates it. */
+type HostRead = { readonly status: 'loading' | 'unavailable' }
+  | { readonly status: 'ready'; readonly bundles: readonly BundleInfo[]; readonly plugins: readonly PluginInfo[]; readonly toggles: ToolToggles | undefined }
+
+/** The Host tool-toggle setting: the tool feature ids turned off. */
+interface ToolToggles {
+  readonly off: readonly string[]
+}
 
 /**
- * Reads and toggles the profile's optional bundles for the Features section,
- * caching the localized row projection until the read or the locale changes.
+ * Read the tool-toggle setting from its namespace view. The view carries only
+ * the live `off` field; the Host config owns which tool ids each feature hides.
+ * @param view - the `plexar-feature-toggles` namespace view, when mounted.
+ * @returns the off list, or undefined when the Host plugin is not mounted.
+ */
+function readToggles(view: SettingsNamespaceView | undefined): ToolToggles | undefined {
+  if (view === undefined) return undefined
+  const off = typeof view.value === 'object' && view.value !== null && !Array.isArray(view.value) ? view.value.off : undefined
+  return { off: Array.isArray(off) ? off.filter((id): id is string => typeof id === 'string') : [] }
+}
+
+/** The profile plugins a feature switches: present and addressable by the profile patch. */
+function switchablePlugins(spec: FeatureSpec, plugins: readonly PluginInfo[]): PluginInfo[] {
+  const modules = spec.modules ?? []
+  return plugins.filter(plugin => modules.includes(plugin.moduleName) && plugin.readOnlyReason === undefined)
+}
+
+/**
+ * Reads and toggles the catalog's features for the Features section, caching
+ * the localized projection until the read or the locale changes.
  */
 class FeaturesController {
-  private read: BundlesRead = { status: 'loading' }
+  private read: HostRead = { status: 'loading' }
   private busy = new Set<string>()
   private loaded = false
   private listeners = new Set<() => void>()
-  private cache: { read: BundlesRead; revision: number; state: FeaturesState } | undefined
+  private cache: { read: HostRead; busy: number; revision: number; state: FeaturesState } | undefined
+  private busyRevision = 0
 
   constructor(private readonly ctx: ClientContext) {}
 
@@ -104,37 +102,45 @@ class FeaturesController {
         },
       },
       ensure: () => { if (!this.loaded) { this.loaded = true; void this.load() } },
-      setEnabled: (packageName, enabled) => { void this.setEnabled(packageName, enabled) },
-      openDownload: () => { this.ctx.layout.selectPanel(PLUGINS_PANEL_ID) },
+      setEnabled: (id, enabled) => { void this.setEnabled(id, enabled) },
     }
   }
 
   private snapshot(t: Translate): FeaturesState {
     const revision = this.ctx.locale.getSnapshot().revision
-    if (this.cache !== undefined && this.cache.read === this.read && this.cache.revision === revision) return this.cache.state
+    const cache = this.cache
+    const fresh = cache !== undefined && cache.read === this.read && cache.busy === this.busyRevision && cache.revision === revision
+    if (fresh) return cache.state
     const state = this.project(t)
-    this.cache = { read: this.read, revision, state }
+    this.cache = { read: this.read, busy: this.busyRevision, revision, state }
     return state
   }
 
   private project(t: Translate): FeaturesState {
-    if (this.read.status !== 'ready') return { status: this.read.status === 'loading' ? 'loading' : 'unavailable', rows: [] }
-    const rows: FeatureRow[] = this.read.bundles
-      .filter(bundle => bundle.name !== PLEXAR_BUNDLE_NAME && bundle.name in KNOWN_FEATURE_BUNDLES)
-      .map((bundle): FeatureRow => {
-        const known = KNOWN_FEATURE_BUNDLES[bundle.name]
-        return {
-          packageName: bundle.name,
-          name: known === undefined ? fallbackName(bundle.name) : t(known.nameKey),
-          description: known === undefined ? '' : t(known.descriptionKey),
-          enabled: bundle.enabled,
-          busy: this.busy.has(bundle.name),
-          // The toggle alone switches voice input; its microphone prompts for the
-          // one-time model download when models are missing.
-          needsDownload: false,
+    const read = this.read
+    if (read.status !== 'ready') return { status: read.status, groups: [] }
+    const groups: FeatureGroupRows[] = []
+    for (const group of FEATURE_GROUPS) {
+      const rows: FeatureRow[] = []
+      for (const spec of group.features) {
+        let enabled: boolean
+        if (spec.tools === true) {
+          if (read.toggles === undefined) continue
+          enabled = !read.toggles.off.includes(spec.id)
+        } else if (spec.bundle !== undefined) {
+          const bundle = read.bundles.find(row => row.name === spec.bundle)
+          if (bundle === undefined) continue
+          enabled = bundle.enabled
+        } else {
+          const plugins = switchablePlugins(spec, read.plugins)
+          if (plugins.length === 0) continue
+          enabled = plugins.some(plugin => plugin.enabled)
         }
-      })
-    return { status: 'ready', rows }
+        rows.push({ id: spec.id, name: t(spec.nameKey), description: t(spec.descriptionKey), enabled, busy: this.busy.has(spec.id) })
+      }
+      if (rows.length > 0) groups.push({ id: group.id, title: t(group.titleKey), rows })
+    }
+    return { status: 'ready', groups }
   }
 
   private notify(): void {
@@ -142,32 +148,43 @@ class FeaturesController {
   }
 
   private async load(): Promise<void> {
-    this.read = { status: 'loading' }
-    this.notify()
     const inventory = await this.ctx.remote.pluginInventory.list()
     if (!inventory.ok || inventory.value.managementAvailable !== true) {
       this.read = { status: 'unavailable' }
       this.notify()
       return
     }
-    const bundles = await this.ctx.remote.pluginManager.listBundles()
-    if (!bundles.ok) {
-      this.read = { status: 'unavailable' }
-      this.notify()
-      return
-    }
-    this.read = { status: 'ready', bundles: bundles.value }
+    const [bundles, plugins, settings] = await Promise.all([
+      this.ctx.remote.pluginManager.listBundles(),
+      this.ctx.remote.pluginManager.listPlugins(),
+      this.ctx.remote.settings.describe(),
+    ])
+    const toggles = settings.ok ? readToggles(settings.value.namespaces.find(row => row.ns === TOGGLES_NS)) : undefined
+    this.read = bundles.ok && plugins.ok
+      ? { status: 'ready', bundles: bundles.value, plugins: plugins.value, toggles }
+      : { status: 'unavailable' }
     this.notify()
   }
 
-  private async setEnabled(packageName: string, enabled: boolean): Promise<void> {
-    if (this.busy.has(packageName)) return
-    this.busy.add(packageName)
+  private async setEnabled(id: string, enabled: boolean): Promise<void> {
+    const spec = FEATURE_GROUPS.flatMap(group => group.features).find(feature => feature.id === id)
+    if (spec === undefined || this.busy.has(id) || this.read.status !== 'ready') return
+    const targets = switchablePlugins(spec, this.read.plugins).filter(plugin => plugin.enabled !== enabled)
+    const toggles = this.read.toggles
+    this.busy.add(id)
+    this.busyRevision++
     this.notify()
     try {
-      await this.ctx.remote.pluginManager.setBundleEnabled(packageName, enabled)
+      if (spec.tools === true && toggles !== undefined) {
+        const off = toggles.off.filter(featureId => featureId !== id)
+        await this.ctx.remote.settings.update(TOGGLES_NS, { off: enabled ? off : [...off, id] }, undefined)
+      }
+      if (spec.bundle !== undefined) await this.ctx.remote.pluginManager.setBundleEnabled(spec.bundle, enabled)
+      // One reload per plugin: the manager applies each change before the next.
+      for (const plugin of targets) await this.ctx.remote.pluginManager.setPluginEnabled(plugin.entryId, enabled)
     } finally {
-      this.busy.delete(packageName)
+      this.busy.delete(id)
+      this.busyRevision++
       await this.load()
     }
   }

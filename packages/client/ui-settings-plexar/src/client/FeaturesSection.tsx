@@ -1,29 +1,35 @@
 /**
- * Plexar Features section: a compact toggle list over the features users may
- * switch (see KNOWN_FEATURE_BUNDLES). Each row shows a friendly name, a chevron
- * that expands a plain-language description, and a switch.
+ * Plexar Features section: grouped toggle lists over the features users may
+ * switch (see FEATURE_GROUPS). Each row shows a friendly name, a chevron that
+ * expands a plain-language description, and a switch.
  */
 import { useState } from 'react'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { FeaturesLocaleKey } from './locales.ts'
 import css from './FeaturesSection.module.css'
 
-/** One row the section renders: a bundle joined with its friendly copy. */
+/** One row the section renders: a catalog feature joined with its friendly copy and Host state. */
 export interface FeatureRow {
-  readonly packageName: string
+  /** Catalog feature id. */
+  readonly id: string
   readonly name: string
   readonly description: string
   readonly enabled: boolean
   /** True while a toggle for this row is crossing the wire. */
   readonly busy: boolean
-  /** True for the voice-input bundle while its speech models are not confirmed ready. */
-  readonly needsDownload: boolean
+}
+
+/** One titled group with at least one row. */
+export interface FeatureGroupRows {
+  readonly id: string
+  readonly title: string
+  readonly rows: readonly FeatureRow[]
 }
 
 /** What the section reads and does; `status` mirrors the Host read. */
 export interface FeaturesState {
   readonly status: 'idle' | 'loading' | 'ready' | 'unavailable'
-  readonly rows: readonly FeatureRow[]
+  readonly groups: readonly FeatureGroupRows[]
 }
 
 /** Registration-side business face the section slot entry injects. */
@@ -33,10 +39,8 @@ export interface FeaturesSectionInjected {
   }
   /** Read the Host once the section first renders. */
   ensure: () => void
-  /** Put a bundle into, or take it out of, the profile's layer list. */
-  setEnabled: (packageName: string, enabled: boolean) => void
-  /** Open the Plugins page, where the voice-input bundle's one-time download starts. */
-  openDownload: () => void
+  /** Turn a catalog feature on or off. */
+  setEnabled: (id: string, enabled: boolean) => void
 }
 
 /** Full component props: section owner share plus the registration-side face. */
@@ -50,7 +54,7 @@ export type FeaturesSectionComponentProps =
  * @param props - composed slot props.
  * @returns the section element tree.
  */
-export function FeaturesSection({ t, useFeatures, ensure, setEnabled, openDownload }: FeaturesSectionComponentProps) {
+export function FeaturesSection({ t, useFeatures, ensure, setEnabled }: FeaturesSectionComponentProps) {
   ensure()
   const state = useFeatures(value => value)
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
@@ -69,47 +73,46 @@ export function FeaturesSection({ t, useFeatures, ensure, setEnabled, openDownlo
       <p className={css.intro}>{t('intro')}</p>
       {state.status === 'loading' && <p className={css.empty}>{t('loading')}</p>}
       {state.status === 'unavailable' && <p className={css.empty}>{t('unavailable')}</p>}
-      {state.status === 'ready' && state.rows.length === 0 && <p className={css.empty}>{t('empty')}</p>}
-      {state.status === 'ready' && state.rows.length > 0 && (
-        <ul className={css.list}>
-          {state.rows.map(row => (
-            <li key={row.packageName} className={css.item}>
-              <div className={css.row}>
-                <button
-                  type="button"
-                  className={css.expander}
-                  aria-expanded={open.has(row.packageName)}
-                  aria-label={open.has(row.packageName) ? t('hideDetails') : t('showDetails')}
-                  onClick={() => { toggleOpen(row.packageName) }}
-                >
-                  <span className={css.chevron} data-open={open.has(row.packageName) ? 'true' : undefined} aria-hidden="true">›</span>
-                  <span className={css.name}>{row.name}</span>
-                </button>
-                {row.needsDownload ? (
-                  <button type="button" className={css.downloadLink} onClick={openDownload}>
-                    {t('needsDownload')}
-                  </button>
-                ) : row.busy ? (
-                  <span className={css.busy}>{t('settingUp')}</span>
-                ) : (
+      {state.status === 'ready' && state.groups.length === 0 && <p className={css.empty}>{t('empty')}</p>}
+      {state.status === 'ready' && state.groups.map(group => (
+        <section key={group.id} className={css.group} aria-label={group.title}>
+          <h3 className={css.groupTitle}>{group.title}</h3>
+          <ul className={css.list}>
+            {group.rows.map(row => (
+              <li key={row.id} className={css.item}>
+                <div className={css.row}>
                   <button
                     type="button"
-                    role="switch"
-                    aria-checked={row.enabled}
-                    aria-label={row.name}
-                    className={css.toggle}
-                    data-on={row.enabled ? 'true' : undefined}
-                    onClick={() => { setEnabled(row.packageName, !row.enabled) }}
+                    className={css.expander}
+                    aria-expanded={open.has(row.id)}
+                    aria-label={open.has(row.id) ? t('hideDetails') : t('showDetails')}
+                    onClick={() => { toggleOpen(row.id) }}
                   >
-                    <span className={css.thumb} />
+                    <span className={css.chevron} data-open={open.has(row.id) ? 'true' : undefined} aria-hidden="true">›</span>
+                    <span className={css.name}>{row.name}</span>
                   </button>
-                )}
-              </div>
-              {open.has(row.packageName) && <p className={css.details}>{row.description}</p>}
-            </li>
-          ))}
-        </ul>
-      )}
+                  {row.busy ? (
+                    <span className={css.busy}>{t('settingUp')}</span>
+                  ) : (
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={row.enabled}
+                      aria-label={row.name}
+                      className={css.toggle}
+                      data-on={row.enabled ? 'true' : undefined}
+                      onClick={() => { setEnabled(row.id, !row.enabled) }}
+                    >
+                      <span className={css.thumb} />
+                    </button>
+                  )}
+                </div>
+                {open.has(row.id) && <p className={css.details}>{row.description}</p>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
     </div>
   )
 }
