@@ -27,6 +27,10 @@
       "types": "./lib/types/feature-toggles.d.ts",
       "default": "./lib/types/feature-toggles.js"
     },
+    "./revocation": {
+      "types": "./lib/types/revocation.d.ts",
+      "default": "./lib/types/revocation.js"
+    },
     "./update": {
       "types": "./lib/types/update.d.ts",
       "default": "./lib/types/update.js"
@@ -48,6 +52,7 @@
     "lib/types/git-bash.js",
     "lib/types/command-approval.js",
     "lib/types/feature-toggles.js",
+    "lib/types/revocation.js",
     "lib/types/update.js",
     "lib/typert.host.js",
     "lib/typert.host.d.ts",
@@ -63,7 +68,8 @@
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
   "dependencies": {
-    "zod": "^4.4.3"
+    "zod": "^4.4.3",
+    "@napi-rs/keyring": "^2.1.0"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
@@ -80,6 +86,7 @@
     "@deepseek-ai/dsh-sandbox-policy": "workspace:*",
     "@deepseek-ai/dsh-scope": "workspace:*",
     "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-llm": "workspace:*",
     "@deepseek-ai/dsh-settings": "workspace:*",
     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~"
@@ -98,6 +105,7 @@
     "@deepseek-ai/dsh-sandbox-policy": "workspace:*",
     "@deepseek-ai/dsh-scope": "workspace:*",
     "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-llm": "workspace:*",
     "@deepseek-ai/dsh-settings": "workspace:*",
     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~"

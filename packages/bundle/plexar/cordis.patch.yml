@@ -235,3 +235,11 @@
       name: '@plexar/dsh-plexar/update'
       config:
         checkIntervalMs: 3600000
+
+# ---- rig mid-session revocation (contract §10p): a /v1 403 whose body names
+# error.code "product_not_granted" means the rig revoked harness access after
+# sign-in; stop the turn without retry and surface the pinned copy instead of
+# the raw provider failure text. N59.
+- insert:
+    - id: plexar-revocation
+      name: '@plexar/dsh-plexar/revocation'

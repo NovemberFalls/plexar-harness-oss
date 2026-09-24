@@ -2,12 +2,14 @@
 
 `plexar-harness` is an interactive terminal client for Plexar Harness, in the style of `claude` and `codex`. It runs the `plexar-acp` profile in the current folder and speaks ACP to it over stdio. That is the same wire and the same sessions that Studio (`07-studio-api-contract.md`) and the Web UI use. A session started in one of them can be resumed in the others.
 
-Source: `packages/bundle/plexar/cli/`. Plain Node ESM with no dependencies and no build step.
+Source: `packages/bundle/plexar/cli/`. Plain Node ESM; the only runtime dependency is `@napi-rs/keyring`, for the OS credential store.
 
 | File | Role |
 |---|---|
 | `plexar-harness.mjs` | Entry point: argument parsing, the input loop, slash commands, permission prompts |
 | `acp.mjs` | `HarnessRuntime`: spawns the profile and speaks JSON-RPC 2.0, one frame per line, on the child's stdio |
+| `auth.mjs` | PKCE sign-in against the rig, `login`/`logout`, and the entitlement gate the launcher runs before starting any Host |
+| `credentials.mjs` | `resolveKey()` and the OS credential store entry (service "Plexar Harness", user "default"), shared with the desktop app |
 | `render.mjs` | Draws each `session/update` kind; `style` ANSI helpers |
 | `logo.mjs` | The launch header (three lines: version; the model as a light-orange badge · effort; folder — the mode lives in the status line) and the attention mark (an exclamation mark in a hexagon, orange gradient) shown only on the folder-trust screen |
 | `tui/` | The terminal UI: `term.mjs` palette and escapes, `keys.mjs` raw-mode key router, `composer.mjs` framed input with the `/` menu, `select.mjs` arrow-key choices, `spinner.mjs` animated working line, `phrases.mjs` its 100 status lines |
@@ -17,9 +19,9 @@ Source: `packages/bundle/plexar/cli/`. Plain Node ESM with no dependencies and n
 ## Install
 
 1. Install the profiles and put the launcher on your PATH: `powershell -File packages/bundle/plexar/profiles/install.ps1`. The script is idempotent. It adds `packages/bundle/plexar/cli` to the user `Path` once.
-2. Open a new terminal, then run `plexar-harness` in any folder. The command is not `plexar`, because that name belongs to the Plexar Framework CLI.
+2. Open a new terminal, then run `plexar-harness login` to sign in, then `plexar-harness` in any folder. The command is not `plexar`, because that name belongs to the Plexar Framework CLI.
 
-Requirements: Node `^22.19 || >=24`, `pnpm install` done in the checkout, and `PLEXAR_HARNESS_KEY` set (see `CONTINUATION.md`, "Rig and key"). Without a key the client does not start: it prints "No Plexar key found" with how to request one and save it, and exits 1 (every mode, including `-p`).
+Requirements: Node `^22.19 || >=24`, `pnpm install` done in the checkout. Every launch (interactive, `-p`, `web`, `acp`) runs the entitlement gate first: with no stored key it prints "Not signed in. Run: plexar-harness login" and exits 1; see "Sign-in" below for the rest of its decisions. `login`, `logout`, `update`, `--help` and `--version` skip the gate. `PLEXAR_HARNESS_KEY` remains a developer override that wins over the stored key and skips prompting the gate for a key, though the gate still re-validates it against the rig.
 
 ## Usage
 
@@ -32,6 +34,9 @@ plexar-harness --resume <id>  resume a session by id
 plexar-harness export <id>    print a session as text (09-session-export.md)
 plexar-harness acp            run the ACP profile on stdio for Plexar Studio (07-studio-api-contract.md, "Launch")
 plexar-harness update         pull the latest harness, reinstall, rebuild
+plexar-harness web            open the browser UI (--port N, --no-open)
+plexar-harness login          sign in to Plexar (--no-browser for a pasted code)
+plexar-harness logout         sign out and remove the stored key
 ```
 
 | Flag | Effect |
@@ -150,6 +155,12 @@ The client is a git checkout, so an update is a new commit on its branch. Every 
 
 The desktop and Web app check `origin` when the Host starts and then every `checkIntervalMs` (one hour in the shipped profile) and show a notice above Settings in the sidebar only while an update is available, running, failed, or waiting for a restart. The app exposes the same steps to the Web client as the `plexarUpdate` Remote (`status`/`apply`/`restart`) instead of the terminal command. `restart()` exits the Host process with code 75; the Tauri shell respawns it and navigates the open window to its new URL, so a desktop update does not lose the window. `restart()` is refused outside the desktop app.
 
+## Sign-in
+
+`plexar-harness login` runs a PKCE (S256) authorization-code flow against the rig (`PLEXAR_RIG_URL`, default `https://plexar-llm.boord-its.com`; `07-studio-api-contract.md` §10p): it starts a one-shot loopback listener on `127.0.0.1:<OS-chosen port>/callback` (5-minute timeout), opens the rig's authorize page in the default browser, and on the matching callback exchanges the code for a key (`POST /api/harness/token`), storing it in the OS credential store (service "Plexar Harness", user "default" — the same entry the desktop app reads via its Rust keyring crate). It then calls `GET /api/harness/me` and prints `Signed in as <email>`, plus a reason line when the account is not entitled. `--no-browser` sets `redirect_uri=oob`, prints the authorize URL, and prompts for a pasted code instead of listening on a loopback port. `plexar-harness logout` calls `POST /api/harness/logout` (network errors are ignored) and deletes the stored key; signed in only via `PLEXAR_HARNESS_KEY`, it says that variable must be unset instead.
+
+Every launch runs the entitlement gate before starting a Host: `resolveKey()` reads `PLEXAR_HARNESS_KEY` first, then the credential store. No key: "Not signed in. Run: plexar-harness login", exit 1. `GET /me` 401: "Please sign in again: plexar-harness login", exit 1. `entitled=false`: one of "Your Plexar access is paused." (`paused`), "Your Plexar access has been turned off. Ask the Plexar owner." (`grant_disabled`), or "Your account doesn't have Plexar Harness access yet. Ask the Plexar owner to enable it." (`product_not_granted` and any other reason), exit 1. A network failure while reaching `/me` warns "Can't reach Plexar; starting offline." and starts anyway. On success the gate sets `PLEXAR_HARNESS_KEY` in this process's env, which the interactive client and the `web`/`acp` launchers' spawned children inherit; the desktop app launches `plexar-harness web` with the key already set, so the gate there is a cheap re-check against the same key. Any `/v1/*` call answering `403 {error:{code:"product_not_granted"}}` mid-session means access was revoked: "Plexar Harness access was revoked. Ask the Plexar owner."
+
 ## Desktop sign-in
 
 Every rig user has one `plx_...` key, minted once on the rig portal's Access home screen. The desktop app resolves it from the Windows Credential Manager (service "Plexar Harness", user "default") before starting the Host, falling back to the `PLEXAR_HARNESS_KEY` env var for developers; a stored or env key is validated against `<rig>/api/me` first. With no key, or a key that `/api/me` reports as invalid or missing API access, the loading page shows a sign-in card (key field, Sign in, and a "Get your key" link to the rig portal) instead of the spinner; a network failure while validating a *stored* key starts the Host anyway (offline tolerance). Signing in stores the key in the Credential Manager and starts the Host with it in that child process's own env, never the app's process env; the exit-75 restart path reuses the same key. The key is cleared from the field immediately after submission and never appears in logs, the window title, or URLs.
@@ -162,6 +173,7 @@ Every rig user has one `plx_...` key, minted once on the rig portal's Access hom
 ## Tests
 
 - `node packages/bundle/plexar/cli/tests/tui.test.mjs`: keyless. A small VT emulator replays the composer and select output at 60 columns and checks one frame stays on screen, rows fit the window, and the prompt markers.
+- `node --test packages/bundle/plexar/cli/tests/pkce.test.mjs packages/bundle/plexar/cli/tests/gate.test.mjs packages/bundle/plexar/cli/tests/credentials.test.mjs`: keyless. PKCE (RFC 7636 Appendix B vector), state-mismatch rejection, callback parsing, entitlement-gate decisions against a local mock `/me` server, and the credentials module with `@napi-rs/keyring`'s `Entry` mocked.
 - `python packages/bundle/plexar/cli/tests/live_gate.py`: needs the rig and `PLEXAR_HARNESS_KEY`. 24 end-to-end checks through the real harness.
 - QA master and pass ledger: [`qa/QA_PLAN.md`](qa/QA_PLAN.md), [`qa/QA_PASSED.md`](qa/QA_PASSED.md).
 

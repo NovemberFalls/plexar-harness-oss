@@ -11,6 +11,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { HarnessRuntime, harnessRoot } from './acp.mjs';
+import { GATE_EXEMPT_COMMANDS, checkGate, login, logout } from './auth.mjs';
 import { explain } from './errors.mjs';
 import { attention, header } from './logo.mjs';
 import { Renderer, style } from './render.mjs';
@@ -20,7 +21,7 @@ import { Composer, diffKey } from './tui/composer.mjs';
 import { pushKeys, startKeys, stopKeys } from './tui/keys.mjs';
 import { select } from './tui/select.mjs';
 import { Screen, Spinner } from './tui/spinner.mjs';
-import { PALETTE, bold, dim as tdim, fg, gradient } from './tui/term.mjs';
+import { PALETTE, dim as tdim, fg } from './tui/term.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const EFFORTS = { off: 'off', high: 'high', default: '' };
@@ -89,6 +90,8 @@ const HELP = `Usage: plexar-harness [options] [prompt]
   plexar-harness acp            run the ACP profile on stdio (for Plexar Studio)
   plexar-harness update         pull the latest harness, reinstall, rebuild
   plexar-harness web            open the browser UI (--port N, --no-open)
+  plexar-harness login          sign in to Plexar (--no-browser for a pasted code)
+  plexar-harness logout         sign out and remove the stored key
 
 Options:
   -p, --print         run one turn non-interactively and exit
@@ -652,46 +655,48 @@ function runExport(argv) {
 }
 
 if (process.argv[2] === 'export') runExport(process.argv.slice(3));
+if (process.argv[2] === 'login') process.exit(await login({ noBrowser: process.argv.includes('--no-browser') }));
+if (process.argv[2] === 'logout') process.exit(await logout());
 if (process.argv[2] === 'update') process.exit(runUpdate());
-if (process.argv[2] === 'web') {
-  const { launchWeb } = await import('./acp-launch.mjs');
-  launchWeb(process.argv.slice(3));
-}
-if (process.argv[2] === 'acp') {
-  const { launchAcp } = await import('./acp-launch.mjs');
-  await launchAcp(process.argv.slice(3));
+
+/**
+ * Entitlement gate run before starting any Host (`login`, `logout`, `update`, `--help`, `--version`
+ * skip it). On success it sets `PLEXAR_HARNESS_KEY` in this process's env, which every launcher and
+ * child below inherits.
+ * @returns {Promise<boolean>} whether the caller may proceed.
+ */
+async function passGate() {
+  const gate = await checkGate();
+  if (!gate.ok) {
+    process.stderr.write(style.red(`${gate.message}\n`));
+    process.exitCode = gate.exitCode;
+    return false;
+  }
+  if (gate.warning) process.stderr.write(style.yellow(`${gate.warning}\n`));
+  process.env.PLEXAR_HARNESS_KEY = gate.key;
+  return true;
 }
 
-/** Explain how to get and install a Plexar key; printed instead of starting when none is set. */
-function noKeyMessage() {
-  const save = process.platform === 'win32'
-    ? 'setx PLEXAR_HARNESS_KEY "<your key>"'
-    : 'echo \'export PLEXAR_HARNESS_KEY="<your key>"\' >> ~/.bashrc';
-  return [
-    '',
-    ` ${bold(gradient('No Plexar key found'))}`,
-    '',
-    ' Plexar Harness runs on the Plexar rig, and the rig only answers requests that carry a key issued to you.',
-    ' Please request a key:',
-    '',
-    `   1. Ask your Plexar admin for a Plexar Harness key. Each person gets their own (plexar-llm dashboard, Keys).`,
-    `   2. Save it for your user:  ${fg(PALETTE.orange, save)}`,
-    '   3. Open a new terminal and run plexar-harness again.',
-    '',
-    tdim(' Keys are never typed into a session or sent anywhere except the rig.'),
-    '',
-  ].join('\n');
+const subcommand = process.argv[2];
+if (subcommand === 'web') {
+  if (await passGate()) {
+    const { launchWeb } = await import('./acp-launch.mjs');
+    launchWeb(process.argv.slice(3));
+  }
+}
+if (subcommand === 'acp') {
+  if (await passGate()) {
+    const { launchAcp } = await import('./acp-launch.mjs');
+    await launchAcp(process.argv.slice(3));
+  }
 }
 
-// `acp` hands the process to the ACP profile above; everything below is the interactive client.
-if (process.argv[2] !== 'acp' && process.argv[2] !== 'web') try {
+// `acp` and `web` hand the process to their own launcher above; everything below is the interactive client.
+if (!GATE_EXEMPT_COMMANDS.has(subcommand) && subcommand !== 'acp' && subcommand !== 'web' && subcommand !== 'export') try {
   const args = parseCli();
   if (args.help) process.stdout.write(HELP);
   else if (args.version) process.stdout.write(`${VERSION}\n`);
-  else if (!process.env.PLEXAR_HARNESS_KEY) {
-    process.stdout.write(`${noKeyMessage()}\n`);
-    process.exitCode = 1;
-  } else await new App(args).run();
+  else if (await passGate()) await new App(args).run();
 } catch (error) {
   process.stderr.write(style.red(`plexar-harness: ${explain(error)}\n`));
   process.exit(1);

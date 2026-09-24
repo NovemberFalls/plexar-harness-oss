@@ -1,0 +1,85 @@
+// Entitlement-gate decisions against a local mock HTTP server standing in for the rig's `/me`
+// endpoint: 401, entitled=false per `reason`, entitled, and a network failure.
+// Usage: node --test packages/bundle/plexar/cli/tests/gate.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { checkGate, fetchMe, reasonCopy, REASON_COPY, UNAUTHORIZED_COPY } from '../auth.mjs';
+import { createServer } from 'node:http';
+
+/** A local HTTP server answering `GET /api/harness/me` with a fixed status/body; closed by the caller. */
+function meServer(status, body) {
+  return new Promise((resolve) => {
+    const server = createServer((req, res) => {
+      res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+    });
+    server.listen(0, '127.0.0.1', () => resolve(server));
+  });
+}
+
+async function withServer(status, body, fn) {
+  const server = await meServer(status, body);
+  const port = server.address().port;
+  const previous = process.env.PLEXAR_RIG_URL;
+  process.env.PLEXAR_RIG_URL = `http://127.0.0.1:${port}`;
+  try {
+    await fn();
+  } finally {
+    if (previous === undefined) delete process.env.PLEXAR_RIG_URL;
+    else process.env.PLEXAR_RIG_URL = previous;
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+test('fetchMe: reads status and JSON body from the pinned /api/harness/me route', async () => {
+  await withServer(200, { email: 'a@b.com', entitled: true }, async () => {
+    const me = await fetchMe('some-key');
+    assert.equal(me.status, 200);
+    assert.equal(me.body.email, 'a@b.com');
+  });
+});
+
+test('checkGate: no key resolves -> not-signed-in message, exit 1', async () => {
+  const result = await checkGate({ resolveKeyFn: () => undefined });
+  assert.deepEqual(result, { ok: false, message: 'Not signed in. Run: plexar-harness login', exitCode: 1 });
+});
+
+test('checkGate: 401 -> the pinned unauthorized copy, exit 1', async () => {
+  const result = await checkGate({
+    resolveKeyFn: () => ({ key: 'k', source: 'keyring' }),
+    fetchMeFn: async () => ({ status: 401, body: {} }),
+  });
+  assert.deepEqual(result, { ok: false, message: UNAUTHORIZED_COPY, exitCode: 1 });
+});
+
+for (const [reason, message] of Object.entries(REASON_COPY)) {
+  test(`checkGate: entitled=false reason=${reason} -> its copy, exit 1`, async () => {
+    const result = await checkGate({
+      resolveKeyFn: () => ({ key: 'k', source: 'keyring' }),
+      fetchMeFn: async () => ({ status: 200, body: { entitled: false, reason: reason === 'default' ? 'something_unlisted' : reason } }),
+    });
+    assert.deepEqual(result, { ok: false, message, exitCode: 1 });
+  });
+}
+
+test('checkGate: entitled -> ok with the resolved key, set in the child env by the caller', async () => {
+  const result = await checkGate({
+    resolveKeyFn: () => ({ key: 'the-key', source: 'keyring' }),
+    fetchMeFn: async () => ({ status: 200, body: { entitled: true, email: 'a@b.com' } }),
+  });
+  assert.deepEqual(result, { ok: true, key: 'the-key' });
+});
+
+test('checkGate: network failure -> warns and continues offline rather than blocking', async () => {
+  const result = await checkGate({
+    resolveKeyFn: () => ({ key: 'the-key', source: 'keyring' }),
+    fetchMeFn: async () => { throw new Error('ECONNREFUSED'); },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.key, 'the-key');
+  assert.equal(result.warning, "Can't reach Plexar; starting offline.");
+});
+
+test('reasonCopy: an unlisted reason falls back to the product_not_granted copy', () => {
+  assert.equal(reasonCopy('some_future_reason'), REASON_COPY.product_not_granted);
+  assert.equal(reasonCopy(null), REASON_COPY.product_not_granted);
+});
