@@ -30,6 +30,8 @@ import { CreditsSection } from './CreditsSection.tsx'
 import { UpdateNotice } from './UpdateNotice.tsx'
 import type { UpdateNoticeInjected, UpdateNoticeState } from './UpdateNotice.tsx'
 import { FEATURE_GROUPS } from './catalog.ts'
+// Type-only: the ctx.plexarAurora Context merge (provided by the Plexar brand plugin, when loaded).
+import type {} from '@plexar/dsh-client-ui-brand/client'
 import type { FeatureSpec } from './catalog.ts'
 import { featuresEn, featuresZh, creditsEn, creditsZh, updateEn, updateZh } from './locales.ts'
 import type { FeaturesLocaleKey } from './locales.ts'
@@ -136,7 +138,11 @@ class FeaturesController {
       const rows: FeatureRow[] = []
       for (const spec of group.features) {
         let enabled: boolean
-        if (spec.tools === true) {
+        if (spec.aurora === true) {
+          const aurora = this.ctx.get('plexarAurora')
+          if (aurora === undefined) continue
+          enabled = aurora.isEnabled()
+        } else if (spec.tools === true) {
           if (read.toggles === undefined) continue
           enabled = !read.toggles.off.includes(spec.id)
         } else if (spec.bundle !== undefined) {
@@ -181,6 +187,12 @@ class FeaturesController {
   private async setEnabled(id: string, enabled: boolean): Promise<void> {
     const spec = FEATURE_GROUPS.flatMap(group => group.features).find(feature => feature.id === id)
     if (spec === undefined || this.busy.has(id) || this.read.status !== 'ready') return
+    if (spec.aurora === true) {
+      this.ctx.get('plexarAurora')?.setEnabled(enabled)
+      this.busyRevision++
+      this.notify()
+      return
+    }
     const targets = switchablePlugins(spec, this.read.plugins).filter(plugin => plugin.enabled !== enabled)
     const toggles = this.read.toggles
     this.busy.add(id)

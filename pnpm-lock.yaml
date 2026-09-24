@@ -4788,6 +4788,9 @@ importers:
       '@deepseek-ai/dsh-typert-protocol':
         specifier: workspace:*
         version: link:../../typert/protocol
+      '@plexar/dsh-client-ui-brand':
+        specifier: workspace:*
+        version: link:../ui-brand-plexar
       '@plexar/dsh-plexar':
         specifier: workspace:*
         version: link:../../bundle/plexar

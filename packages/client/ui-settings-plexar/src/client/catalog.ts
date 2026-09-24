@@ -20,6 +20,8 @@ export interface FeatureSpec {
   readonly modules?: readonly string[]
   /** True for a tool feature switched through the `plexar-feature-toggles` `off` setting. */
   readonly tools?: true
+  /** True for the animated background, a per-viewer preference kept in this browser. */
+  readonly aurora?: true
 }
 
 /** A titled group of switches. */
@@ -72,6 +74,13 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     features: [
       { id: 'jobs', nameKey: 'feature.jobs.name', descriptionKey: 'feature.jobs.description', tools: true },
       { id: 'skills', nameKey: 'feature.skills.name', descriptionKey: 'feature.skills.description', tools: true },
+    ],
+  },
+  {
+    id: 'appearance',
+    titleKey: 'group.appearance',
+    features: [
+      { id: 'aurora', nameKey: 'feature.aurora.name', descriptionKey: 'feature.aurora.description', aurora: true },
     ],
   },
   {

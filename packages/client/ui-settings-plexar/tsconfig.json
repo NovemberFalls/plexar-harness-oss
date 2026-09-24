@@ -9,6 +9,9 @@
   ],
   "references": [
     {
+      "path": "../ui-brand-plexar"
+    },
+    {
       "path": "../../../vendor/cordis"
     },
     {

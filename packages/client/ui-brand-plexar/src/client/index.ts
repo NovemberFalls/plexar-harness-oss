@@ -5,6 +5,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { PlexarBrandMark, PlexarBrandName, PlexarHeroHeadline, PlexarHeroMark } from './Brand.tsx'
 import { installGlass, installPalette } from './palette.ts'
+import { installAurora, isAuroraEnabled, setAuroraEnabled } from './aurora.ts'
+
+export type { AuroraPreference } from './aurora.ts'
 
 /** Required service: the UI slot registry. */
 export const inject = ['slots']
@@ -16,6 +19,8 @@ export const inject = ['slots']
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => installPalette(document), 'plexar accent palette')
   ctx.effect(() => installGlass(document), 'plexar glassmorphism')
+  ctx.effect(() => installAurora(document), 'plexar aurora background')
+  ctx.provide('plexarAurora', { isEnabled: isAuroraEnabled, setEnabled: setAuroraEnabled })
   ctx.slots.inject('sidebar.brand.mark', () =>
     ctx.slots.inject('sidebar.brand.name', function* () {
       yield ctx.slots.register({ name: 'sidebar.brand.mark' }, PlexarBrandMark)

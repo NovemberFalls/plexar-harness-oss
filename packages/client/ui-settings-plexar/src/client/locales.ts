@@ -19,7 +19,8 @@ export type FeaturesLocaleKey =
   | 'feature.goals.name' | 'feature.goals.description'
   | 'feature.jobs.name' | 'feature.jobs.description'
   | 'feature.skills.name' | 'feature.skills.description'
-  | 'group.coding' | 'group.web' | 'group.helpers' | 'group.planning' | 'group.background' | 'group.input'
+  | 'group.coding' | 'group.web' | 'group.helpers' | 'group.planning' | 'group.background' | 'group.appearance' | 'group.input'
+  | 'feature.aurora.name' | 'feature.aurora.description'
   | 'showDetails' | 'hideDetails'
 
 /** Locale keys the sidebar update notice renders. */
@@ -51,7 +52,10 @@ export const featuresEn: Record<FeaturesLocaleKey, string> = {
   'group.helpers': 'Helper agents',
   'group.planning': 'Planning',
   'group.background': 'Background work',
+  'group.appearance': 'Appearance',
   'group.input': 'Input',
+  'feature.aurora.name': 'Animated background',
+  'feature.aurora.description': 'A soft, slowly breathing glow of northern-lights colour along the bottom of the window. It never covers text and pauses automatically when Windows asks for reduced motion. Remembered on this computer only.',
   'feature.shell.name': 'Terminal commands',
   'feature.shell.description': 'Lets the agent run commands in Bash (and PowerShell on Windows): builds, tests, git, package managers. In Ask mode every command waits for your approval; Full access runs them without asking.',
   'feature.files.name': 'Files',
@@ -94,7 +98,10 @@ export const featuresZh: Record<FeaturesLocaleKey, string> = {
   'group.helpers': '助手代理',
   'group.planning': '规划',
   'group.background': '后台工作',
+  'group.appearance': '外观',
   'group.input': '输入',
+  'feature.aurora.name': '动态背景',
+  'feature.aurora.description': '窗口底部柔和、缓慢呼吸的极光色光晕。不会遮挡文字；当 Windows 要求减少动态效果时会自动暂停。仅在本机记住。',
   'feature.shell.name': '终端命令',
   'feature.shell.description': '允许代理在 Bash（Windows 上也可用 PowerShell）中运行命令：构建、测试、git、包管理器。在询问模式下每条命令都需你批准；完全访问模式下直接运行。',
   'feature.files.name': '文件',

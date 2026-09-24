@@ -75,6 +75,7 @@ async function benchSlots(bundles: readonly BundleInfo[] = [PLEXAR_BUNDLE, VOICE
   // ("needs the real Client Remote service"), so this spec scripts a no-op
   // mount instead, matching `remote.plexarUpdate` above being provided directly.
   remote.$mount = () => Promise.resolve(() => Promise.resolve())
+  ctx.provide('plexarAurora', { isEnabled: () => true, setEnabled: vi.fn() })
   return { ctx, slots, listBundles, setBundleEnabled, setPluginEnabled, update, inventory, plexarUpdate }
 }
 
@@ -142,6 +143,7 @@ describe('ui-settings-plexar apply', () => {
       ['Helper agents', [['subagents', true], ['workflows', true]]],
       ['Planning', [['todos', true], ['goals', true]]],
       ['Background work', [['jobs', true], ['skills', true]]],
+      ['Appearance', [['aurora', true]]],
       ['Input', [['voiceInput', false]]],
     ])
     expect(groups[0]!.rows[0]!.name).toBe('Terminal commands')
