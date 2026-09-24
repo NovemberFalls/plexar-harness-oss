@@ -118,6 +118,11 @@ Permission requests (`session/request_permission`) list the harness's options by
 | `0` | Interactive session ended normally, or `-p` finished with `end_turn` |
 | `1` | `-p` ended with any other stop reason, a bad flag, or the harness exited or failed to start (the last harness stderr lines are printed) |
 
+## Tools beyond the base set
+
+- **Browser (Playwright):** the bundle mounts `dsh-browser-use` with the Playwright MCP provider in `launch` mode. Each session gets its own headless Chromium, and the model sees the `mcp__playwright-mcp__browser_*` tools (navigate, snapshot, click, type, fill_form, take_screenshot, console_messages, network_requests, …). One-time setup per machine: `npx @playwright/mcp install-browser chrome-for-testing`, run in `packages/experimental/browser-use-playwright-mcp`. `PLEXAR_BROWSER_HEADED=1` shows the window. Page snapshots and console logs are written under `.playwright-mcp\` in the workspace.
+- **Bash on Windows (opt-in, `PLEXAR_WIN_BASH=1`):** mounts a Git Bash executor (`@plexar/dsh-plexar/git-bash`) and the `bash` tool beside `pwsh`, each with its own `shell` service. Git Bash is found under `Program Files\Git\bin\bash.exe`, or taken from `PLEXAR_BASH_PATH`; the WSL `System32\bash.exe` is never used. Limit: MSYS bash fails to start under the Windows sandbox token (`NtCreateDirectoryObject … 0xC0000022`), so `bash` works only in `full-access` mode. In `ask` and `auto-edit` each call fails with that error, and `pwsh` stays the working shell.
+
 ## Tests
 
 - `node packages/bundle/plexar/cli/tests/tui.test.mjs`: keyless. A small VT emulator replays the composer and select output at 60 columns and checks one frame stays on screen, rows fit the window, and the prompt markers.

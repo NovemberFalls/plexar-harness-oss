@@ -16,6 +16,16 @@
     },
     {
       "path": "../../session/session-title"
-    }
+    },
+    {
+      "path": "../../shell/shell"
+    },
+    {
+      "path": "../../shell/pwsh-local"
+    },
+    {
+      "path": "../../shell/pwsh-sandbox"
+    },
+    {}
   ]
 }

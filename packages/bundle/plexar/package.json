@@ -14,13 +14,18 @@
       "default": "./lib/types/rename.js"
     },
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./git-bash": {
+      "types": "./lib/types/git-bash.d.ts",
+      "default": "./lib/types/git-bash.js"
+    }
   },
   "files": [
     "lib/index.js",
     "lib/types/**/*.d.ts",
     "cordis.patch.yml",
-    "lib/types/rename.js"
+    "lib/types/rename.js",
+    "lib/types/git-bash.js"
   ],
   "license": "MIT",
   "dsh": {
@@ -34,11 +39,21 @@
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-commands": "workspace:*",
     "@deepseek-ai/dsh-session-persistence-jsonl": "workspace:*",
-    "@deepseek-ai/dsh-session-title": "workspace:*"
+    "@deepseek-ai/dsh-session-title": "workspace:*",
+    "@deepseek-ai/dsh-shell": "workspace:*",
+    "@deepseek-ai/dsh-pwsh-local": "workspace:*",
+    "@deepseek-ai/dsh-pwsh-sandbox": "workspace:*",
+    "@deepseek-ai/dsh-browser-use": "workspace:*",
+    "@deepseek-ai/dsh-experimental-browser-use-playwright-mcp": "workspace:*"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-commands": "workspace:*",
-    "@deepseek-ai/dsh-session-title": "workspace:*"
+    "@deepseek-ai/dsh-session-title": "workspace:*",
+    "@deepseek-ai/dsh-shell": "workspace:*",
+    "@deepseek-ai/dsh-pwsh-local": "workspace:*",
+    "@deepseek-ai/dsh-pwsh-sandbox": "workspace:*",
+    "@deepseek-ai/dsh-browser-use": "workspace:*",
+    "@deepseek-ai/dsh-experimental-browser-use-playwright-mcp": "workspace:*"
   }
 }

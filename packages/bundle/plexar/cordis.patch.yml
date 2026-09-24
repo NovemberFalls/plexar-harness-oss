@@ -91,3 +91,32 @@
 - insert:
     - id: plexar-command-rename
       name: '@plexar/dsh-plexar/rename'
+
+# ---- bash on Windows: Git Bash beside pwsh, each tool with its own ctx.shell ----
+# Base disables tool-bash on win32 because its executors are POSIX-only. This
+# group mounts a Git Bash executor (sandboxed like pwsh) and a second bash tool
+# behind an isolated `shell`, so the pwsh tool keeps the pwsh executor.
+# Opt-in (PLEXAR_WIN_BASH=1): MSYS bash cannot start under the Windows sandbox
+# token (NtCreateDirectoryObject 0xC0000022), so it only works in full-access.
+- insert:
+    - id: plexar-win-bash
+      name: cordis:group
+      group: true
+      disabled: !!js process.platform !== 'win32' || process.env.PLEXAR_WIN_BASH !== '1'
+      isolate:
+        shell: true
+      config:
+        - id: plexar-git-bash
+          name: '@plexar/dsh-plexar/git-bash'
+        - id: plexar-tool-bash
+          name: '@deepseek-ai/dsh-tool-bash'
+
+# ---- browser QA: Playwright over MCP, headless Chromium launched per session ----
+- insert:
+    - id: plexar-browser-use
+      name: '@deepseek-ai/dsh-browser-use'
+    - id: plexar-browser-playwright
+      name: '@deepseek-ai/dsh-experimental-browser-use-playwright-mcp'
+      config:
+        mode: launch
+        headless: !!js process.env.PLEXAR_BROWSER_HEADED !== '1'
