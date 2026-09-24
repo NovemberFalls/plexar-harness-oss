@@ -148,6 +148,8 @@ The client is a git checkout, so an update is a new commit on its branch. Every 
 
 `plexar-harness update` refuses a checkout with uncommitted changes to tracked files, then runs `git pull --ff-only`, `pnpm install` and the Plexar bundle build, and prints the old and new commit. It exits 1 if any step fails; the checkout is then at whatever commit the pull reached, and running `update` again repeats the remaining steps.
 
+The desktop app exposes the same steps to the Web client as the `plexarUpdate` Remote (`status`/`apply`/`restart`) instead of the terminal command. `restart()` exits the Host process with code 75; the Tauri shell respawns it and navigates the open window to its new URL, so a desktop update does not lose the window. `restart()` is refused outside the desktop app.
+
 ## Tools beyond the base set
 
 - **Browser (Playwright):** the bundle mounts `dsh-browser-use` with the Playwright MCP provider in `launch` mode. Each session gets its own headless Chromium, and the model sees the `mcp__playwright-mcp__browser_*` tools (navigate, snapshot, click, type, fill_form, take_screenshot, console_messages, network_requests, …). One-time setup per machine: `npx @playwright/mcp install-browser chrome-for-testing`, run in `packages/experimental/browser-use-playwright-mcp`. `PLEXAR_BROWSER_HEADED=1` shows the window. Page snapshots and console logs are written under `.playwright-mcp\` in the workspace.

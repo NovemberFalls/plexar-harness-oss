@@ -1,5 +1,6 @@
 # Creates or refreshes every Plexar profile under $env:USERPROFILE\.dsh\profiles.
-# Idempotent: existing profiles keep their sessions; bundles are re-linked and patches overwritten.
+# Idempotent: existing profiles keep their sessions and bundles are re-linked; the patch file is
+# copied only on first install, so settings the app later saves into it survive a re-install.
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..\..\..").Path
 $bundle = ("$root\packages\bundle\plexar").Replace('\', '/')
@@ -11,7 +12,8 @@ function Invoke-Dsh { & node --import $loader "$root\apps\cli\src\bin.ts" @args 
 $profiles = [ordered]@{ 'plexar' = 'headless'; 'plexar-web' = 'web'; 'plexar-sdk' = 'sdk'; 'plexar-acp' = 'acp' }
 foreach ($p in $profiles.Keys) {
   $dir = "$env:USERPROFILE\.dsh\profiles\$p"
-  if (-not (Test-Path $dir)) { Invoke-Dsh --profile $p --from-default-profile $profiles[$p] --dump-default-config | Out-Null }
+  $fresh = -not (Test-Path $dir)
+  if ($fresh) { Invoke-Dsh --profile $p --from-default-profile $profiles[$p] --dump-default-config | Out-Null }
   Invoke-Dsh plugin --profile $p add "link:$bundle" | Out-Null
   if ($p -eq 'plexar-web') {
     Invoke-Dsh plugin --profile $p add "link:$brand" | Out-Null
@@ -19,8 +21,13 @@ foreach ($p in $profiles.Keys) {
     # Speech to text: local SenseVoice recognizer + composer microphone button.
     Invoke-Dsh plugin --profile $p add "link:$voice" | Out-Null
   }
+  # The shipped patch is copied only when this run created the profile: creating it already writes
+  # a default cordis.patch.yml, so the file's presence cannot mark a first install. Afterwards the
+  # app owns that file (Features `off`, permission default), and re-running must not wipe it.
+  # Changes to a shipped *.patch.yml therefore reach only new profiles.
   $patch = "$PSScriptRoot\$p.patch.yml"
-  if (Test-Path $patch) { Copy-Item $patch "$dir\cordis.patch.yml" -Force }
+  $installedPatch = "$dir\cordis.patch.yml"
+  if ($fresh -and (Test-Path $patch)) { Copy-Item $patch $installedPatch -Force }
   Write-Host "profile $p ready"
 }
 # Put the `plexar-harness` terminal client on the user PATH (idempotent); new terminals pick it up.
