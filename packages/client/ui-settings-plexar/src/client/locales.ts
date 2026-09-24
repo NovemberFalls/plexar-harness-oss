@@ -22,6 +22,10 @@ export type FeaturesLocaleKey =
   | 'group.coding' | 'group.web' | 'group.helpers' | 'group.planning' | 'group.background' | 'group.input'
   | 'showDetails' | 'hideDetails'
 
+/** Locale keys the sidebar update notice renders. */
+export type UpdateLocaleKey =
+  | 'available' | 'updateButton' | 'updating' | 'restartButton' | 'failed'
+
 /** Locale keys the Credits section renders. */
 export type CreditsLocaleKey =
   | 'nav' | 'title' | 'thanksIntro' | 'thanksLink' | 'partsHeading'
@@ -111,6 +115,24 @@ export const featuresZh: Record<FeaturesLocaleKey, string> = {
   'feature.skills.description': '允许代理加载工作区和配置文件中的技能指南：针对特定工作的分步说明，仅在相关时使用。',
   showDetails: '显示详情',
   hideDetails: '隐藏详情',
+}
+
+/** English sidebar update notice copy. */
+export const updateEn: Record<UpdateLocaleKey, string> = {
+  available: 'Update available',
+  updateButton: 'Update',
+  updating: 'Updating…',
+  restartButton: 'Restart to finish',
+  failed: 'Update failed',
+}
+
+/** Simplified Chinese sidebar update notice copy. */
+export const updateZh: Record<UpdateLocaleKey, string> = {
+  available: '有可用更新',
+  updateButton: '更新',
+  updating: '正在更新…',
+  restartButton: '重启以完成',
+  failed: '更新失败',
 }
 
 /** English Credits copy. */

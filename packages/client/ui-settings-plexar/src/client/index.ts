@@ -17,17 +17,25 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // Type-only: the ctx.remote Context merge.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
+// Type-only: the sidebar shell's SlotMap merge (the 'sidebar.footer.action' entry).
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { BundleInfo, PluginInfo, SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
+import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
+import plexarUpdateRemote from '@plexar/dsh-plexar/remote'
+import type { UpdateStatus } from '@plexar/dsh-plexar/update'
 import { FeaturesSection } from './FeaturesSection.tsx'
 import type { FeaturesSectionInjected, FeatureGroupRows, FeatureRow, FeaturesState } from './FeaturesSection.tsx'
 import { CreditsSection } from './CreditsSection.tsx'
+import { UpdateNotice } from './UpdateNotice.tsx'
+import type { UpdateNoticeInjected, UpdateNoticeState } from './UpdateNotice.tsx'
 import { FEATURE_GROUPS } from './catalog.ts'
 import type { FeatureSpec } from './catalog.ts'
-import { featuresEn, featuresZh, creditsEn, creditsZh } from './locales.ts'
+import { featuresEn, featuresZh, creditsEn, creditsZh, updateEn, updateZh } from './locales.ts'
 import type { FeaturesLocaleKey } from './locales.ts'
 
 export type { FeatureGroupRows, FeatureRow, FeaturesSectionInjected, FeaturesState } from './FeaturesSection.tsx'
+export type { UpdateNoticeInjected, UpdateNoticeState } from './UpdateNotice.tsx'
 export { FEATURE_GROUPS } from './catalog.ts'
 export type { FeatureGroup, FeatureSpec } from './catalog.ts'
 
@@ -35,6 +43,10 @@ export type { FeatureGroup, FeatureSpec } from './catalog.ts'
 const FEATURES_NS = 'settings.plexar.features'
 /** Dictionary namespace for the Credits section. */
 const CREDITS_NS = 'settings.plexar.credits'
+/** Dictionary namespace for the sidebar update notice. */
+const UPDATE_NS = 'settings.plexar.update'
+/** Poll interval for the sidebar update notice, in milliseconds. */
+const UPDATE_POLL_MS = 60000
 
 /** Settings namespace of the Host `plexar-feature-toggles` plugin. */
 const TOGGLES_NS = 'plexar-feature-toggles'
@@ -190,11 +202,101 @@ class FeaturesController {
   }
 }
 
+/** Project a Host {@link UpdateStatus} into the notice's render states. */
+function projectUpdateStatus(status: UpdateStatus): UpdateNoticeState {
+  if (status.state === 'failed') return status.error === undefined ? { state: 'failed' } : { state: 'failed', error: status.error }
+  return { state: status.state }
+}
+
 /**
- * Mount the Plexar Features and Credits settings sections.
- * @param ctx - the browser plugin context.
+ * Polls the Host `plexarUpdate` Remote on a fixed interval and after a
+ * successful `apply()`, and drives the sidebar footer notice from the result.
  */
-export function apply(ctx: ClientContext): void {
+class UpdateController {
+  private read: UpdateNoticeState = { state: 'current' }
+  private listeners = new Set<() => void>()
+
+  constructor(private readonly ctx: ClientContext) {}
+
+  /** Build the face the notice slot entry injects. */
+  inject(): UpdateNoticeInjected {
+    return {
+      hooks: {
+        status: {
+          getSnapshot: () => this.read,
+          subscribe: (listener) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } },
+        },
+      },
+      apply: () => { void this.applyUpdate() },
+      restart: () => { void this.restartHost() },
+    }
+  }
+
+  /** Start polling; returns the disposer. */
+  start(): () => void {
+    void this.poll()
+    const timer = setInterval(() => { void this.poll() }, UPDATE_POLL_MS)
+    return () => clearInterval(timer)
+  }
+
+  private notify(): void {
+    for (const listener of this.listeners) listener()
+  }
+
+  private async poll(): Promise<void> {
+    const result = await this.ctx.remote.plexarUpdate.status()
+    if (result.ok) { this.read = projectUpdateStatus(result.value); this.notify() }
+  }
+
+  private async applyUpdate(): Promise<void> {
+    await this.ctx.remote.plexarUpdate.apply()
+    await this.poll()
+  }
+
+  private async restartHost(): Promise<void> {
+    await this.ctx.remote.plexarUpdate.restart()
+  }
+}
+
+/**
+ * Register the sidebar update notice above Settings. Split out because it
+ * mounts its own Remote contribution ({@link plexarUpdateRemote}) and needs
+ * `remote.plexarUpdate` ready before it registers, unlike the Features and
+ * Credits sections above, whose Remote namespaces this package already
+ * statically injects.
+ * @param ctx - the browser plugin context.
+ * @returns disposer joining UI and Remote withdrawal.
+ */
+async function registerUpdateNotice(ctx: ClientContext): Promise<() => Promise<void>> {
+  const disposeRemote = await ctx.remote.$mount(plexarUpdateRemote as TypertRemoteContribution)
+  const ui = ctx.inject(['remote.plexarUpdate', 'slots', 'locale'], (child) => {
+    child.effect(() => child.locale.register(UPDATE_NS, { en: updateEn, zh: updateZh }), 'ui-settings-plexar: update dictionaries')
+    const controller = new UpdateController(child)
+    child.effect(() => controller.start(), 'ui-settings-plexar: update poll')
+    child.slots.inject('sidebar.footer.action', () => child.slots.register({
+      name: 'sidebar.footer.action',
+      id: 'plexar-update',
+      locale: UPDATE_NS,
+      inject: () => controller.inject(),
+    }, UpdateNotice))
+  })
+  try {
+    await ui
+  } catch (error) {
+    await ui.dispose()
+    await disposeRemote()
+    throw error
+  }
+  return async () => { await ui.dispose(); await disposeRemote() }
+}
+
+/**
+ * Mount the Plexar Features and Credits settings sections and the sidebar
+ * update notice.
+ * @param ctx - the browser plugin context.
+ * @returns disposer for the update notice's Remote mount and UI registration.
+ */
+export async function apply(ctx: ClientContext): Promise<() => Promise<void>> {
   ctx.effect(() => ctx.locale.register(FEATURES_NS, { en: featuresEn, zh: featuresZh }), 'ui-settings-plexar: features dictionaries')
   ctx.effect(() => ctx.locale.register(CREDITS_NS, { en: creditsEn, zh: creditsZh }), 'ui-settings-plexar: credits dictionaries')
   const tFeatures = ctx.locale.bind(FEATURES_NS)
@@ -218,4 +320,6 @@ export function apply(ctx: ClientContext): void {
     label: () => tCredits('nav'),
     locale: CREDITS_NS,
   }, CreditsSection))
+
+  return await registerUpdateNotice(ctx)
 }

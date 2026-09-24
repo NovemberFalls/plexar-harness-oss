@@ -28,6 +28,15 @@
     },
     {
       "path": "../ui-slots"
+    },
+    {
+      "path": "../ui-sidebar"
+    },
+    {
+      "path": "../../typert/protocol"
+    },
+    {
+      "path": "../../bundle/plexar"
     }
   ]
 }

@@ -59,19 +59,33 @@ async function benchSlots(bundles: readonly BundleInfo[] = [PLEXAR_BUNDLE, VOICE
   const describe = vi.fn(() => Promise.resolve(ok({ writable: true, hasDocument: true, namespaces: [TOGGLES_VIEW] })))
   const update = vi.fn(() => Promise.resolve(ok(TOGGLES_VIEW)))
   const inventory = { list: vi.fn(() => Promise.resolve(ok({ entries: [], managementAvailable: true }))) }
-  new TestRemote(ctx, {
+  const plexarUpdate = {
+    status: vi.fn(() => Promise.resolve(ok({ state: 'current' as const }))),
+    apply: vi.fn(() => Promise.resolve(ok({ state: 'restart-required' as const }))),
+    restart: vi.fn(() => Promise.resolve(ok(undefined))),
+  }
+  const remote = new TestRemote(ctx, {
     pluginInventory: inventory,
     pluginManager: { listBundles, setBundleEnabled, listPlugins, setPluginEnabled },
     settings: { describe, update },
+    plexarUpdate,
   })
-  return { ctx, slots, listBundles, setBundleEnabled, setPluginEnabled, update, inventory }
+  // The update notice's own Remote contribution is generator output this
+  // bench does not build; TestRemote's $mount deliberately rejects for that
+  // ("needs the real Client Remote service"), so this spec scripts a no-op
+  // mount instead, matching `remote.plexarUpdate` above being provided directly.
+  remote.$mount = () => Promise.resolve(() => Promise.resolve())
+  return { ctx, slots, listBundles, setBundleEnabled, setPluginEnabled, update, inventory, plexarUpdate }
 }
 
-/** The Settings shell's section slot, as its owner declares it. */
+/** The Settings shell's section slot and the sidebar footer action slot, as their owners declare them. */
 function declareRoot(slots: SlotRegistry): () => void {
   return slots.register({
     name: 'root',
-    children: { 'settings.section': { kind: 'list', scope: 'root' } },
+    children: {
+      'settings.section': { kind: 'list', scope: 'root' },
+      'sidebar.footer.action': { kind: 'list', scope: 'root' },
+    },
   } as never, () => null)
 }
 

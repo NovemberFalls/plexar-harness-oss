@@ -224,3 +224,10 @@
           - Get-Location
           - Test-Path
           - Select-String
+
+# ---- update service: exposes plexarUpdate over Remote for the sidebar notice ----
+- insert:
+    - id: plexar-update
+      name: '@plexar/dsh-plexar/update'
+      config:
+        checkIntervalMs: 3600000

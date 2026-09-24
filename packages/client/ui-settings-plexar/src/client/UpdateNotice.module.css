@@ -1,0 +1,45 @@
+.pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 138, 42, 0.4);
+  background: rgba(255, 138, 42, 0.12);
+  color: rgba(255, 179, 102, 1);
+  font-size: 12px;
+}
+
+.pill[data-state='failed'] {
+  border-color: rgba(255, 90, 90, 0.4);
+  background: rgba(255, 90, 90, 0.12);
+  color: rgba(255, 140, 140, 1);
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.action {
+  border: none;
+  border-radius: 8px;
+  padding: 3px 8px;
+  font-size: 12px;
+  cursor: pointer;
+  background: rgba(255, 138, 42, 0.85);
+  color: #fff;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  background: rgba(255, 138, 42, 0.9);
+}

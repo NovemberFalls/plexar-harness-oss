@@ -26,6 +26,18 @@
     "./feature-toggles": {
       "types": "./lib/types/feature-toggles.d.ts",
       "default": "./lib/types/feature-toggles.js"
+    },
+    "./update": {
+      "types": "./lib/types/update.d.ts",
+      "default": "./lib/types/update.js"
+    },
+    "./typert": {
+      "types": "./lib/typert.host.d.ts",
+      "default": "./lib/typert.host.js"
+    },
+    "./remote": {
+      "types": "./lib/typert.remote-client.d.ts",
+      "default": "./lib/typert.remote-client.js"
     }
   },
   "files": [
@@ -35,7 +47,12 @@
     "lib/types/rename.js",
     "lib/types/git-bash.js",
     "lib/types/command-approval.js",
-    "lib/types/feature-toggles.js"
+    "lib/types/feature-toggles.js",
+    "lib/types/update.js",
+    "lib/typert.host.js",
+    "lib/typert.host.d.ts",
+    "lib/typert.remote-client.js",
+    "lib/typert.remote-client.d.ts"
   ],
   "license": "MIT",
   "dsh": {
@@ -45,6 +62,9 @@
   },
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
+  "dependencies": {
+    "zod": "^4.4.3"
+  },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-commands": "workspace:*",
@@ -61,6 +81,7 @@
     "@deepseek-ai/dsh-scope": "workspace:*",
     "@deepseek-ai/dsh-agent": "workspace:*",
     "@deepseek-ai/dsh-settings": "workspace:*",
+    "@deepseek-ai/dsh-typert-protocol": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~"
   },
   "peerDependencies": {
@@ -78,6 +99,7 @@
     "@deepseek-ai/dsh-scope": "workspace:*",
     "@deepseek-ai/dsh-agent": "workspace:*",
     "@deepseek-ai/dsh-settings": "workspace:*",
+    "@deepseek-ai/dsh-typert-protocol": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~"
   }
 }

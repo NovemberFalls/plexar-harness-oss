@@ -1,0 +1,227 @@
+/**
+ * Host update service for a git-checkout Plexar install.
+ *
+ * Mirrors `plexar-harness update` (cli/update.mjs): refuse a checkout with uncommitted tracked
+ * changes, `git pull --ff-only`, `pnpm install`, then build the Plexar bundle. The periodic
+ * background check compares local HEAD against the tracked branch's tip on `origin` via
+ * `git ls-remote`, the same approach and timeout `cli/update.mjs` uses for its own background
+ * check; the two are duplicated in source rather than sharing a helper because the CLI's launch
+ * path (plain Node, no bundler) and this plugin's build (typert-generated, tsdown-bundled) resolve
+ * modules differently, and the CLI's behavior must stay byte-for-byte unchanged.
+ * @module @plexar/dsh-plexar/update
+ */
+
+import { spawn } from 'node:child_process'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { Context } from '@deepseek-ai/cordis'
+import z from '@deepseek-ai/schemastery'
+import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+
+declare module '@deepseek-ai/dsh-typert-protocol' {
+  interface RemoteErrorDetailsMap {
+    /** `restart()` called outside the desktop app. */
+    'plexarUpdate/restart-unavailable': Record<never, never>
+  }
+}
+
+/** `git ls-remote` timeout, matching `cli/update.mjs`'s background check. */
+const REMOTE_CHECK_TIMEOUT_MS = 5000
+
+/** Default interval between periodic background update checks, in milliseconds (one hour). */
+const DEFAULT_CHECK_INTERVAL_MS = 3600000
+
+/** The checkout root this service tracks, matching `cli/acp.mjs`'s `harnessRoot()`. */
+function harnessRoot(): string {
+  return process.env['PLEXAR_HARNESS_ROOT'] ?? resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
+}
+
+/**
+ * Current state of the tracked git checkout and any in-progress or finished update run.
+ * `remote` and `branch` are populated once a check has completed; `error` is populated only
+ * when `state` is `'failed'`.
+ */
+export interface UpdateStatus {
+  /** Update lifecycle state. */
+  readonly state: 'current' | 'available' | 'updating' | 'failed' | 'restart-required'
+  /** Commit sha at the tip of the tracked branch on `origin`, once known. */
+  readonly remote?: string
+  /** Tracked local branch name, once known. */
+  readonly branch?: string
+  /** Failure message, populated only when `state` is `'failed'`. */
+  readonly error?: string
+  /** When this status was last computed, as epoch milliseconds. */
+  readonly checkedAt?: number
+}
+
+/** Plexar update service deployment policy. */
+export interface Config {
+  /** Interval between periodic background update checks, in milliseconds (default 3600000). */
+  readonly checkIntervalMs?: number
+}
+
+/** Run one git subcommand against the checkout root; returns trimmed stdout, or undefined on a nonzero exit. */
+function runGit(root: string, args: readonly string[]): Promise<string | undefined> {
+  return new Promise((resolvePromise) => {
+    const child = spawn('git', args, { cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    let out = ''
+    child.stdout.on('data', (chunk: Buffer) => { out += chunk.toString() })
+    child.on('close', (code) => { resolvePromise(code === 0 ? out.trim() : undefined) })
+    child.on('error', () => { resolvePromise(undefined) })
+  })
+}
+
+/** `git ls-remote origin refs/heads/<branch>`, bounded by {@link REMOTE_CHECK_TIMEOUT_MS}. */
+function lsRemote(root: string, branch: string): Promise<string | undefined> {
+  return new Promise((resolvePromise) => {
+    const child = spawn('git', ['ls-remote', 'origin', `refs/heads/${branch}`], {
+      cwd: root,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    let out = ''
+    child.stdout.on('data', (chunk: Buffer) => { out += chunk.toString() })
+    const timer = setTimeout(() => child.kill(), REMOTE_CHECK_TIMEOUT_MS)
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      resolvePromise(code === 0 ? out.split(/\s/)[0] : undefined)
+    })
+    child.on('error', () => {
+      clearTimeout(timer)
+      resolvePromise(undefined)
+    })
+  })
+}
+
+/** Run one build/install step to completion, inheriting stdio. Rejects on a nonzero exit or spawn error. */
+function runStep(root: string, command: string, args: readonly string[]): Promise<void> {
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(command, args, {
+      cwd: root,
+      stdio: 'inherit',
+      shell: process.platform === 'win32',
+      windowsHide: true,
+    })
+    child.on('close', (code) => {
+      if (code === 0) resolvePromise()
+      else reject(new Error(`${command} ${args.join(' ')} failed (exit ${String(code)})`))
+    })
+    child.on('error', reject)
+  })
+}
+
+/**
+ * Host service backing the generated `ctx.remote.plexarUpdate` namespace: reports the tracked
+ * checkout's update state, applies `plexar-harness update`'s steps on request, and asks for a
+ * Host restart after a successful apply when running under the desktop app.
+ */
+export class PlexarUpdate extends TypertRemoteService {
+  static inject: string[] = []
+
+  static Config: z<Config> = z.object({
+    checkIntervalMs: z.natural().min(1).default(DEFAULT_CHECK_INTERVAL_MS),
+  })
+
+  private readonly root: string
+  private current: UpdateStatus = { state: 'current' }
+  /** The single in-flight `apply()` run, if any; a concurrent call coalesces onto it rather than
+   * starting a second `git pull`/`pnpm install`/build run, since two overlapping runs would race
+   * on the same working tree and node_modules. */
+  private applyInFlight: Promise<UpdateStatus> | undefined
+
+  /**
+   * @param ctx - Host context this service registers into.
+   * @param config - resolved deployment policy (checkIntervalMs has already been defaulted by schemastery).
+   */
+  constructor(ctx: Context, config: Config) {
+    super(ctx, 'plexarUpdate', { namespace: 'plexarUpdate' })
+    const resolved = config as Required<Config>
+    this.root = harnessRoot()
+    // Background check on load, never blocking it; then re-check on the configured interval.
+    void this.refresh()
+    ctx.effect(() => {
+      const timer = setInterval(() => { void this.refresh() }, resolved.checkIntervalMs)
+      return () => clearInterval(timer)
+    })
+  }
+
+  /** Recompute {@link current} from the tracked checkout, unless an apply is in flight. */
+  private async refresh(): Promise<void> {
+    if (this.applyInFlight !== undefined) return
+    this.current = await this.computeStatus()
+  }
+
+  /** Compare local HEAD with the tracked branch's tip on `origin`. */
+  private async computeStatus(): Promise<UpdateStatus> {
+    const branch = await runGit(this.root, ['rev-parse', '--abbrev-ref', 'HEAD'])
+    if (branch === undefined || branch === 'HEAD') return { state: 'current', checkedAt: Date.now() }
+    const head = await runGit(this.root, ['rev-parse', 'HEAD'])
+    const remote = await lsRemote(this.root, branch)
+    if (head === undefined || remote === undefined) return { state: 'current', branch, checkedAt: Date.now() }
+    if (remote === head) return { state: 'current', remote, branch, checkedAt: Date.now() }
+    // A remote commit the checkout already contains is not an update (local is ahead or equal).
+    const ancestor = await runGit(this.root, ['merge-base', '--is-ancestor', remote, 'HEAD'])
+    if (ancestor !== undefined) return { state: 'current', remote, branch, checkedAt: Date.now() }
+    return { state: 'available', remote, branch, checkedAt: Date.now() }
+  }
+
+  /**
+   * Read the current update status.
+   * @returns the last computed status; a background check keeps it current.
+   */
+  @Remote
+  status(): Promise<UpdateStatus> {
+    return Promise.resolve(this.current)
+  }
+
+  /**
+   * Run `plexar-harness update`'s steps: refuse a dirty tracked checkout, `git pull --ff-only`,
+   * `pnpm install`, then build the Plexar bundle. A concurrent call while one run is in flight
+   * coalesces onto that run's result instead of starting a second one.
+   * @returns the status after the run: `'restart-required'` on success, `'failed'` with `error` set otherwise.
+   */
+  @Remote
+  apply(): Promise<UpdateStatus> {
+    if (this.applyInFlight !== undefined) return this.applyInFlight
+    const run = this.runApply()
+    this.applyInFlight = run
+    void run.finally(() => { this.applyInFlight = undefined })
+    return run
+  }
+
+  /** The body of one `apply()` run. */
+  private async runApply(): Promise<UpdateStatus> {
+    this.current = { ...this.current, state: 'updating' }
+    try {
+      const dirty = await runGit(this.root, ['status', '--porcelain', '--untracked-files=no'])
+      if (dirty !== undefined && dirty.length > 0) {
+        throw new Error(`${this.root} has uncommitted changes; commit or stash them, then try again`)
+      }
+      await runStep(this.root, 'git', ['pull', '--ff-only'])
+      await runStep(this.root, 'pnpm', ['install'])
+      await runStep(this.root, 'npx', ['tsc', '-b', 'packages/bundle/plexar'])
+      const status = await this.computeStatus()
+      this.current = { ...status, state: 'restart-required' }
+      return this.current
+    } catch (error) {
+      this.current = { ...this.current, state: 'failed', error: error instanceof Error ? error.message : String(error) }
+      return this.current
+    }
+  }
+
+  /**
+   * Ask for a Host restart after a successful `apply()`. Only available under the desktop app,
+   * which respawns the Host and navigates the window on exit code 75.
+   * @returns after the restart request is scheduled; the process exits shortly afterward.
+   */
+  @Remote
+  async restart(): Promise<void> {
+    if (process.env['PLEXAR_DESKTOP'] !== '1') {
+      throw new RemoteError('plexarUpdate/restart-unavailable', 'restart is only available in the desktop app', {})
+    }
+    // Deferred so this reply reaches the client before the process exits.
+    setTimeout(() => { process.exit(75) }, 0)
+  }
+}
+
+export default PlexarUpdate
