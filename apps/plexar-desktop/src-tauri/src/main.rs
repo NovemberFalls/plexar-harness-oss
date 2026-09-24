@@ -201,7 +201,12 @@ fn sign_in_google(app: tauri::AppHandle, state: tauri::State<HostState>) -> Resu
         google::WaitOutcome::Cancelled => return Err("Sign-in was cancelled.".to_string()),
         google::WaitOutcome::Error(reason) => {
             eprintln!("plexar-desktop: sign-in callback error: {reason}");
-            return Err("Sign-in was cancelled or expired. Try again.".to_string());
+            // access_denied: the person chose Deny on Plexar's consent page.
+            return Err(if reason == "access_denied" {
+                "Sign-in was cancelled.".to_string()
+            } else {
+                "Sign-in was cancelled or expired. Try again.".to_string()
+            });
         }
         google::WaitOutcome::TimedOut => return Err("Sign-in was cancelled or expired. Try again.".to_string()),
     };

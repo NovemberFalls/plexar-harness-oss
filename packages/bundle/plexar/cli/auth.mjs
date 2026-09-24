@@ -64,8 +64,28 @@ export async function exchangeToken({ code, verifier, redirectUri }) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ code, code_verifier: verifier, redirect_uri: redirectUri }),
   });
-  if (!response.ok) throw new Error(`token exchange failed: ${response.status}`);
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(tokenErrorMessage(response.status, body?.error?.code));
+  }
   return response.json();
+}
+
+/**
+ * The message for a failed token exchange.
+ * @param {number} status HTTP status of `/api/harness/token`.
+ * @param {string | undefined} code The body's `error.code`, when present.
+ * @returns {string} what to tell the person, including the action to take.
+ */
+export function tokenErrorMessage(status, code) {
+  if (status === 400) return 'Sign-in expired or was already used. Run plexar-harness login again.';
+  if (status === 403 && code === 'paused') return 'Your Plexar Harness access is paused. Ask the Plexar owner.';
+  if (status === 403) return "Your account doesn't have Plexar Harness access yet. Ask the Plexar owner to enable it.";
+  if (status === 409) {
+    return "You're signed in on 5 computers already. Run plexar-harness logout on one of them, or remove a key in the Plexar portal, then try again.";
+  }
+  if (status === 429) return 'Plexar is busy. Try again shortly.';
+  return `Can't reach Plexar (HTTP ${status}). Try again shortly.`;
 }
 
 /** `GET /api/harness/me`. @returns {Promise<{status: number, body: object}>} the status and parsed body. */
@@ -179,7 +199,9 @@ export async function login({ noBrowser = false } = {}) {
     process.stdout.write('Opening your browser to sign in…\n');
     const callback = await result;
     if (callback.error) {
-      process.stderr.write(`plexar-harness login: ${callback.error}\n`);
+      // access_denied: the person chose Deny on Plexar's consent page.
+      const reason = callback.error === 'access_denied' ? 'sign-in was cancelled.' : callback.error;
+      process.stderr.write(`plexar-harness login: ${reason}\n`);
       return 1;
     }
     if (!stateMatches(callback, state)) {

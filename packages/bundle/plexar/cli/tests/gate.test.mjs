@@ -3,7 +3,7 @@
 // Usage: node --test packages/bundle/plexar/cli/tests/gate.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkGate, fetchMe, reasonCopy, REASON_COPY, UNAUTHORIZED_COPY } from '../auth.mjs';
+import { checkGate, fetchMe, reasonCopy, REASON_COPY, tokenErrorMessage, UNAUTHORIZED_COPY } from '../auth.mjs';
 import { createServer } from 'node:http';
 
 /** A local HTTP server answering `GET /api/harness/me` with a fixed status/body; closed by the caller. */
@@ -119,6 +119,14 @@ test('checkGate: entitled with no models field on the body sets neither models n
     fetchMeFn: async () => ({ status: 200, body: { entitled: true, email: 'a@b.com' } }),
   });
   assert.deepEqual(result, { ok: true, key: 'the-key' });
+});
+
+test('tokenErrorMessage: paused, key cap, rate limit and expired codes get their own messages', () => {
+  assert.match(tokenErrorMessage(403, 'paused'), /paused/);
+  assert.match(tokenErrorMessage(409, 'too_many_harness_keys'), /5 computers/);
+  assert.match(tokenErrorMessage(429, undefined), /busy/);
+  assert.match(tokenErrorMessage(400, 'invalid_grant'), /expired/);
+  assert.match(tokenErrorMessage(502, undefined), /Can't reach Plexar/);
 });
 
 test('reasonCopy: an unlisted reason falls back to the product_not_granted copy', () => {

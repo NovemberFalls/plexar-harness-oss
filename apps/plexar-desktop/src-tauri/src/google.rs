@@ -254,10 +254,26 @@ pub struct ExchangeSuccess {
 /// Failure returned by the token endpoint, or a transport failure reaching it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExchangeError {
-    /// A 400 (or otherwise rejected) response; `message` is the card's display text.
+    /// A rejected sign-in (400, 403 paused, 409 key cap, 429 rate limit); `message` is the card's display text.
     InvalidGrant(String),
     /// Connection failure, timeout, or a non-200/400 status.
     NetworkError,
+}
+
+/// The card's message for a non-200 token response, or `None` for a status that means "can't
+/// reach Plexar" (5xx, unexpected codes). `error_code` is the body's `error.code`, when present.
+pub fn token_error_message(status: u16, error_code: Option<&str>) -> Option<String> {
+    let message = match (status, error_code) {
+        (400, _) => "Sign-in expired or was already used. Try again.",
+        (403, Some("paused")) => "Your Plexar Harness access is paused. Ask the Plexar owner.",
+        (403, _) => "Your account doesn't have Plexar Harness access yet. Ask the Plexar owner to enable it.",
+        (409, Some("too_many_harness_keys")) | (409, _) => {
+            "You're signed in on 5 computers already. Sign out on one of them, or remove a key in the Plexar portal, then try again."
+        }
+        (429, _) => "Plexar is busy. Try again shortly.",
+        _ => return None,
+    };
+    Some(message.to_string())
 }
 
 /// `POST {base_url}/api/harness/token {"code","code_verifier","redirect_uri"}`. `redirect_uri`
@@ -268,28 +284,28 @@ pub fn exchange(base_url: &str, code: &str, verifier: &str, redirect_uri: &str) 
     let url = format!("{}/api/harness/token", base_url.trim_end_matches('/'));
     let agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(15)))
+        // Error responses carry `error.code` (paused, too_many_harness_keys); keep their bodies.
+        .http_status_as_error(false)
         .build()
         .new_agent();
     let body = serde_json::json!({ "code": code, "code_verifier": verifier, "redirect_uri": redirect_uri });
-    let result = agent.post(&url).send_json(body);
-    let mut response = match result {
+    let mut response = match agent.post(&url).send_json(body) {
         Ok(response) => response,
-        Err(ureq::Error::StatusCode(400)) => {
-            return Err(ExchangeError::InvalidGrant("Sign-in expired or was already used. Try again.".to_string()))
-        }
         Err(_) => return Err(ExchangeError::NetworkError),
     };
-    if response.status() != 200 {
-        return Err(ExchangeError::NetworkError);
-    }
+    let status = response.status().as_u16();
     let mut text = String::new();
     if response.body_mut().as_reader().read_to_string(&mut text).is_err() {
         return Err(ExchangeError::NetworkError);
     }
-    let parsed: serde_json::Value = match serde_json::from_str(&text) {
-        Ok(v) => v,
-        Err(_) => return Err(ExchangeError::NetworkError),
-    };
+    let parsed: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+    if status != 200 {
+        let code = parsed.pointer("/error/code").and_then(|v| v.as_str());
+        return Err(match token_error_message(status, code) {
+            Some(message) => ExchangeError::InvalidGrant(message),
+            None => ExchangeError::NetworkError,
+        });
+    }
     match parsed.get("key").and_then(|v| v.as_str()) {
         Some(key) => Ok(ExchangeSuccess {
             key: key.to_string(),
@@ -451,6 +467,15 @@ mod tests {
     }
 
     /// Exchange against a local mock server: 200 with a key.
+    #[test]
+    fn token_error_messages_follow_the_server_codes() {
+        assert!(token_error_message(403, Some("paused")).unwrap().contains("paused"));
+        assert!(token_error_message(409, Some("too_many_harness_keys")).unwrap().contains("5 computers"));
+        assert!(token_error_message(429, None).unwrap().contains("busy"));
+        assert!(token_error_message(400, Some("invalid_grant")).unwrap().contains("expired"));
+        assert_eq!(token_error_message(502, None), None);
+    }
+
     #[test]
     fn exchange_against_mock_server_200_returns_key() {
         let port = serve_once(200, r#"{"key":"plx_device_abc","key_id":"k1","email":"a@example.com","sub":"s1"}"#);
