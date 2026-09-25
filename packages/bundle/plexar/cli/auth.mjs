@@ -162,13 +162,24 @@ export function listenForCallback() {
   });
 }
 
-/** Open `url` in the default browser: `start` on Windows, `open` on macOS, else `xdg-open`. */
-export function openBrowser(url) {
-  const [cmd, args] = process.platform === 'win32'
-    ? ['cmd', ['/c', 'start', '""', url]]
-    : process.platform === 'darwin'
+/**
+ * The command that opens `url` in the default browser. Windows uses `rundll32
+ * url.dll,FileProtocolHandler` with no shell: `cmd /c start` would split the URL at its first `&`.
+ * @param {string} url
+ * @param {string} [platform]
+ * @returns {[string, string[]]}
+ */
+export function browserCommand(url, platform = process.platform) {
+  return platform === 'win32'
+    ? ['rundll32', ['url.dll,FileProtocolHandler', url]]
+    : platform === 'darwin'
       ? ['open', [url]]
       : ['xdg-open', [url]];
+}
+
+/** Open `url` in the default browser (see `browserCommand`). */
+export function openBrowser(url) {
+  const [cmd, args] = browserCommand(url);
   spawn(cmd, args, { stdio: 'ignore', detached: true }).unref();
 }
 

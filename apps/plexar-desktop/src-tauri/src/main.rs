@@ -168,8 +168,9 @@ fn open_url(url: &str) -> Result<(), String> {
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        Command::new("cmd")
-            .args(["/C", "start", "", url])
+        // Not `cmd /C start`: cmd splits the URL at its first `&`, dropping state and the PKCE challenge.
+        Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", url])
             .creation_flags(CREATE_NO_WINDOW)
             .status()
             .map_err(|e| e.to_string())?;

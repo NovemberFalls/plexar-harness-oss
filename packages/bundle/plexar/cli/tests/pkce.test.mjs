@@ -74,3 +74,11 @@ test('listenForCallback: a real loopback request with a mismatched state is caug
   assert.equal(callback.code, 'abc');
   assert.equal(stateMatches(callback, 'issued-state'), false);
 });
+
+test('Windows opens the browser without cmd, so the whole authorize URL survives its & separators', async () => {
+  const { browserCommand } = await import('../auth.mjs');
+  const url = 'https://rig.example/api/harness/authorize?redirect_uri=x&state=s1&code_challenge=c&code_challenge_method=S256';
+  const [cmd, args] = browserCommand(url, 'win32');
+  assert.notEqual(cmd.toLowerCase(), 'cmd');
+  assert.equal(args.at(-1), url);
+});
