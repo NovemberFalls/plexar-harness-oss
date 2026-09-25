@@ -122,6 +122,9 @@ struct Status {
     /// The signed-in email, shown as "Signed in as <email>" while the Host starts after a
     /// successful sign-in. Cleared once the sign-in card is shown again.
     signin_email: Option<String>,
+    /// The loopback listener's port while `sign_in_google` is waiting on its callback, for the
+    /// card's "Waiting on port <n>…" footer line. `None` when no Google sign-in is in flight.
+    signin_port: Option<u16>,
 }
 
 /// Tracks the current Host child by pid (not the `Child` handle itself, so the supervisor thread
@@ -133,6 +136,10 @@ struct HostState {
     /// Set while `sign_in_google` is waiting on the loopback callback; `cancel_sign_in` flips it
     /// to abort that wait and free the port. `None` when no sign-in is in flight.
     signin_cancel: Arc<Mutex<Option<Arc<AtomicBool>>>>,
+    /// The PKCE verifier for an in-flight "Use a code instead" (oob) sign-in, set by
+    /// `start_code_sign_in` and consumed by `sign_in_code`. `None` when no code sign-in is in
+    /// flight.
+    pending_code_signin: Arc<Mutex<Option<String>>>,
 }
 
 fn harness_root() -> PathBuf {
@@ -151,6 +158,7 @@ fn host_status(state: tauri::State<HostState>) -> serde_json::Value {
         "needsSignin": status.needs_signin.is_some(),
         "signinMessage": status.needs_signin.flatten(),
         "signinEmail": status.signin_email,
+        "signinPort": status.signin_port,
     })
 }
 
@@ -215,12 +223,14 @@ fn sign_in_google(app: tauri::AppHandle, state: tauri::State<HostState>) -> Resu
 
     let cancel = Arc::new(AtomicBool::new(false));
     *state.signin_cancel.lock().unwrap() = Some(cancel.clone());
+    state.status.lock().unwrap().signin_port = Some(port);
 
     let url = google::build_authorize_url(&rig_url(), &redirect_uri, &state_token, &challenge);
     open_url(&url)?;
 
     let outcome = google::wait_for_callback(&listener, Duration::from_secs(300), &state_token, &cancel);
     *state.signin_cancel.lock().unwrap() = None;
+    state.status.lock().unwrap().signin_port = None;
 
     let code = match outcome {
         google::WaitOutcome::Code(code) => code,
@@ -249,12 +259,54 @@ fn sign_in_google(app: tauri::AppHandle, state: tauri::State<HostState>) -> Resu
     }
 }
 
-/// Tauri command backing the card's Cancel control: aborts an in-flight `sign_in_google` wait
-/// and frees the loopback port. A no-op when no sign-in is in flight.
+/// Tauri command backing the card's Cancel control: aborts an in-flight `sign_in_google` wait,
+/// frees the loopback port, and drops any pending "Use a code instead" verifier. A no-op for
+/// whichever flow was not in flight.
 #[tauri::command]
 fn cancel_sign_in(state: tauri::State<HostState>) {
     if let Some(cancel) = state.signin_cancel.lock().unwrap().as_ref() {
         cancel.store(true, Ordering::SeqCst);
+    }
+    *state.pending_code_signin.lock().unwrap() = None;
+}
+
+/// Tauri command backing the card's "Use a code instead" link: the oob variant of contract §10p
+/// (same as `plexar-harness login --no-browser`). Generates a PKCE verifier/challenge and state,
+/// opens the system browser to `{rig}/api/harness/authorize?redirect_uri=oob&...`, and stores the
+/// verifier in `HostState` for `sign_in_code` to consume once the person pastes the code shown on
+/// that page. Never waits on a loopback listener: the person supplies the code by hand.
+#[tauri::command]
+fn start_code_sign_in(state: tauri::State<HostState>) -> Result<(), String> {
+    let verifier = google::generate_verifier();
+    let challenge = google::challenge_from_verifier(&verifier);
+    let state_token = google::generate_state();
+    let url = google::build_authorize_url(&rig_url(), "oob", &state_token, &challenge);
+    *state.pending_code_signin.lock().unwrap() = Some(verifier);
+    open_url(&url)
+}
+
+/// Tauri command backing the card's code field: exchanges the pasted code against
+/// `/api/harness/token` with `redirect_uri: "oob"`, using the verifier `start_code_sign_in`
+/// stored, then the same keychain store + `/api/harness/me` check as the loopback path. Errors
+/// when no code sign-in is in flight (the card was reloaded or the flow was cancelled).
+// `async`: the network calls must not block the window.
+#[tauri::command(async)]
+fn sign_in_code(app: tauri::AppHandle, state: tauri::State<HostState>, code: String) -> Result<(), String> {
+    let verifier = state
+        .pending_code_signin
+        .lock()
+        .unwrap()
+        .take()
+        .ok_or_else(|| "Start over: open llm.plexar.tech again.".to_string())?;
+    match google::exchange(&rig_url(), &code, &verifier, "oob") {
+        Ok(google::ExchangeSuccess { key, email }) => {
+            if let Ok(entry) = keyring_entry() {
+                let _ = entry.set_password(&key);
+            }
+            apply_entitlement_and_start(&app, &state, key, email)
+        }
+        Err(google::ExchangeError::InvalidGrant(message)) => Err(message),
+        Err(google::ExchangeError::NetworkError) => Err("Can't reach Plexar. Check your connection and try again.".to_string()),
     }
 }
 
@@ -269,7 +321,7 @@ fn sign_out(state: tauri::State<HostState>) {
         let _ = entry.delete_credential();
     }
     stop_host(&state);
-    *state.status.lock().unwrap() = Status { error: None, needs_signin: Some(None), signin_email: None };
+    *state.status.lock().unwrap() = Status { error: None, needs_signin: Some(None), signin_email: None, signin_port: None };
 }
 
 /// Spawn one `plexar-harness web` child with `key` as its `PLEXAR_HARNESS_KEY` (child env only —
@@ -382,6 +434,7 @@ fn start_host(app: &tauri::AppHandle, state: &HostState, key: String) -> Result<
                         error: None,
                         needs_signin: Some(Some("You're signed out.".to_string())),
                         signin_email: None,
+                        signin_port: None,
                     };
                     return;
                 }
@@ -464,8 +517,16 @@ fn main() {
             shutting_down: Arc::new(AtomicBool::new(false)),
             status: Arc::new(Mutex::new(Status::default())),
             signin_cancel: Arc::new(Mutex::new(None)),
+            pending_code_signin: Arc::new(Mutex::new(None)),
         })
-        .invoke_handler(tauri::generate_handler![host_status, sign_in_google, cancel_sign_in, sign_out])
+        .invoke_handler(tauri::generate_handler![
+            host_status,
+            sign_in_google,
+            cancel_sign_in,
+            start_code_sign_in,
+            sign_in_code,
+            sign_out
+        ])
         .setup(|app| {
             let handle = app.handle().clone();
             let state = app.state::<HostState>();

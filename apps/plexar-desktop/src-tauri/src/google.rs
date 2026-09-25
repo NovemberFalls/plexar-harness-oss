@@ -427,6 +427,33 @@ mod tests {
         assert_eq!(redirect_uri(51234), "http://127.0.0.1:51234/callback");
     }
 
+    /// The "Use a code instead" oob variant of contract §10p: `redirect_uri=oob`, same as
+    /// `plexar-harness login --no-browser`.
+    #[test]
+    fn build_authorize_url_supports_oob_redirect_uri() {
+        let url = build_authorize_url("https://rig.example", "oob", "s1", "chal");
+        assert_eq!(
+            url,
+            "https://rig.example/api/harness/authorize?redirect_uri=oob&state=s1&code_challenge=chal&code_challenge_method=S256"
+        );
+    }
+
+    /// `sign_in_code`'s exchange call: `redirect_uri: "oob"` against a mock 200 response.
+    #[test]
+    fn exchange_against_mock_server_200_with_oob_redirect_uri_returns_key() {
+        let port = serve_once(200, r#"{"key":"plx_device_oob","key_id":"k1","email":"a@example.com","sub":"s1"}"#);
+        let result = exchange(&format!("http://127.0.0.1:{port}"), "plxdc_pasted_code", "verifier", "oob");
+        assert!(matches!(result, Ok(ExchangeSuccess { key, email }) if key == "plx_device_oob" && email == "a@example.com"));
+    }
+
+    /// `sign_in_code`'s exchange call against a mock 400 (expired/reused code), with `redirect_uri: "oob"`.
+    #[test]
+    fn exchange_against_mock_server_400_with_oob_redirect_uri_is_invalid_grant() {
+        let port = serve_once(400, r#"{"error":{"code":"invalid_grant","message":"Sign-in expired or was already used. Try again."}}"#);
+        let result = exchange(&format!("http://127.0.0.1:{port}"), "plxdc_pasted_code", "verifier", "oob");
+        assert!(matches!(result, Err(ExchangeError::InvalidGrant(_))), "{result:?}");
+    }
+
     /// Binds the loopback listener, sends a fake `GET /callback?code=x&state=...` from another
     /// thread, and confirms the code comes back — the card's required loopback test.
     #[test]
