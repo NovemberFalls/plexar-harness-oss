@@ -24,6 +24,7 @@ export const SHORTCUTS = [
   ['ctrl+d', 'quit (on an empty line)'],
   ['shift+tab', 'cycle ask / auto-edit / full-access'],
   ['/', 'commands · tab completes'],
+  ['/login  /logout', 'sign in or out of Plexar'],
   ['↑ ↓', 'history, or move in a menu'],
   ['← →  home end', 'move · ctrl+a / ctrl+e also'],
   ['ctrl+← ctrl+→', 'jump a word (alt+← alt+→ also)'],

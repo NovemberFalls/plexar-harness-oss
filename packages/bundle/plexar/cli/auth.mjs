@@ -129,7 +129,7 @@ font-size:1.4rem}p{color:#b8a99a}</style></head><body><main><h1>${ok ? 'Signed i
 /**
  * A one-shot loopback listener on `127.0.0.1:0` for `/callback`: resolves with the first matching
  * request's query, answers the browser with a small HTML page, and times out after 5 minutes.
- * @returns {Promise<{port: number, result: Promise<{code: string, state: string} | {error: string, state: string}>}>}
+ * @returns {Promise<{port: number, result: Promise<{code: string, state: string} | {error: string, state: string}>, close: () => void}>}
  */
 export function listenForCallback() {
   let resolveResult;
@@ -153,8 +153,12 @@ export function listenForCallback() {
     rejectResult(new Error('sign-in timed out after 5 minutes'));
   }, 5 * 60 * 1000);
   timer.unref();
+  const close = () => {
+    clearTimeout(timer);
+    server.close();
+  };
   return new Promise((res) => {
-    server.listen(0, '127.0.0.1', () => res({ port: server.address().port, result }));
+    server.listen(0, '127.0.0.1', () => res({ port: server.address().port, result, close }));
   });
 }
 
@@ -168,6 +172,25 @@ export function openBrowser(url) {
   spawn(cmd, args, { stdio: 'ignore', detached: true }).unref();
 }
 
+/** Resolve with `promise`, or reject with a `cancelled` error and close the listener if `signal` fires first. */
+function raceAbort(promise, signal, close) {
+  if (signal.aborted) {
+    close();
+    return Promise.reject(new Error('cancelled'));
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      close();
+      reject(new Error('cancelled'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => { signal.removeEventListener('abort', onAbort); resolve(value); },
+      (error) => { signal.removeEventListener('abort', onAbort); reject(error); },
+    );
+  });
+}
+
 async function promptLine(question) {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
@@ -179,10 +202,12 @@ async function promptLine(question) {
 
 /**
  * `plexar-harness login`: PKCE sign-in, then `GET me` and a signed-in line.
- * @param {{noBrowser?: boolean}} [options]
+ * @param {{noBrowser?: boolean, signal?: AbortSignal}} [options] `signal`, when given, cancels an
+ *   in-progress loopback wait (browser flow only) and rejects with a `cancelled` error; the caller
+ *   (the TUI's Esc-to-cancel) tells it apart from other failures by that message.
  * @returns {Promise<number>} process exit code.
  */
-export async function login({ noBrowser = false } = {}) {
+export async function login({ noBrowser = false, signal } = {}) {
   const { verifier, challenge } = pkcePair();
   const state = randomState();
   let code;
@@ -193,11 +218,20 @@ export async function login({ noBrowser = false } = {}) {
     process.stdout.write(`Open this URL and sign in:\n\n  ${url}\n\n`);
     code = (await promptLine('Paste the code: ')).trim();
   } else {
-    const { port, result } = await listenForCallback();
+    const { port, result, close } = await listenForCallback();
     redirectUri = `http://127.0.0.1:${port}/callback`;
     openBrowser(authorizeUrl({ redirectUri, state, challenge }));
     process.stdout.write('Opening your browser to sign in…\n');
-    const callback = await result;
+    let callback;
+    try {
+      callback = signal ? await raceAbort(result, signal, close) : await result;
+    } catch (error) {
+      if (error.message === 'cancelled') {
+        process.stderr.write('plexar-harness login: sign-in cancelled.\n');
+        return 1;
+      }
+      throw error;
+    }
     if (callback.error) {
       // access_denied: the person chose Deny on Plexar's consent page.
       const reason = callback.error === 'access_denied' ? 'sign-in was cancelled.' : callback.error;
@@ -235,7 +269,9 @@ export async function logout() {
     return 0;
   }
   if (resolved.source === 'env') {
-    process.stdout.write('Signed in via PLEXAR_HARNESS_KEY; unset that variable to sign out.\n');
+    // Reached only when the credential store held no key, so PLEXAR_HARNESS_KEY was the fallback
+    // that resolveKey() used; there is nothing stored to delete.
+    process.stdout.write('Signed in via PLEXAR_HARNESS_KEY (no stored key); unset that variable to sign out.\n');
     return 0;
   }
   await revokeKey(resolved.key);

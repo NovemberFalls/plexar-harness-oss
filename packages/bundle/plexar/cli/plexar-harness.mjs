@@ -6,7 +6,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -20,6 +20,7 @@ import { runUpdate, updateNotice } from './update.mjs';
 import { Composer, diffKey } from './tui/composer.mjs';
 import { pushKeys, startKeys, stopKeys } from './tui/keys.mjs';
 import { select } from './tui/select.mjs';
+import { NOTICE as SIGNIN_NOTICE, SIGNED_OUT_MESSAGES, SignInState } from './tui/signin.mjs';
 import { Screen, Spinner } from './tui/spinner.mjs';
 import { PALETTE, dim as tdim, fg } from './tui/term.mjs';
 
@@ -44,6 +45,8 @@ const LOCAL_COMMANDS = [
   { name: 'thinking', description: 'show or collapse thinking' },
   { name: 'clear', description: 'clear the screen' },
   { name: 'exit', description: 'quit' },
+  { name: 'login', description: 'sign in to Plexar in your browser' },
+  { name: 'logout', description: 'sign out and remove the stored key' },
 ];
 
 /** Commands registered in the harness itself (run over ACP), for the `/` menu. */
@@ -119,6 +122,8 @@ const COMMANDS = `Commands:
   /thinking [on|off]    show or collapse thinking
   /clear                clear the screen
   /exit                 quit (Ctrl-D also quits)
+  /login                sign in to Plexar in your browser
+  /logout               sign out and remove the stored key
 `;
 
 /** The model id inside an option value, which ACP encodes as a JSON `[provider, model]` pair. */
@@ -179,9 +184,18 @@ function optionValues(configOptions, id) {
 
 const modeById = (id) => MODES.find((m) => m.id === id) ?? MODES[1];
 
-class App {
-  constructor(args) {
+export class App {
+  /**
+   * @param {object} args - parsed CLI flags (`parseCli()`'s shape).
+   * @param {{runtimeFactory?: (opts: {workspace: string}) => object, checkGateFn?: typeof checkGate, loginFn?: () => Promise<{ok: boolean}>}} [deps]
+   *   Test seams: `runtimeFactory` replaces `HarnessRuntime` with a fake ACP client; `checkGateFn`
+   *   replaces the real entitlement check; `loginFn` replaces the real browser PKCE flow inside `/login`.
+   */
+  constructor(args, { runtimeFactory = (opts) => new HarnessRuntime(opts), checkGateFn = checkGate, loginFn } = {}) {
     this.args = args;
+    this.runtimeFactory = runtimeFactory;
+    this.checkGateFn = checkGateFn;
+    this.loginFnOverride = loginFn;
     this.interactive = !args.print;
     this.tty = this.interactive && process.stdin.isTTY && process.stdout.isTTY;
     this.settings = load();
@@ -205,6 +219,10 @@ class App {
     this.listed = [];
     this.rl = null;
     this.closing = false;
+    // Set only for an interactive launch: the entitlement gate is checked in place (never blocks
+    // launch) and this drives the in-TUI/REPL sign-in notice and `/login` · `/logout`.
+    this.signIn = null;
+    this.loginAbort = null;
   }
 
   async run() {
@@ -219,14 +237,21 @@ class App {
       this.spinner.start('Waking the harness…');
     }
     await this.startRuntime();
-    await this.openSession();
-    await this.applyMode();
-    if (this.args.model !== undefined) {
-      const match = findModel(this.configOptions, this.args.model);
-      if (!match) throw new Error(`unknown model ${this.args.model}; available: ${optionValues(this.configOptions, 'model').map((v) => modelId(v.value)).join(', ')}`);
-      await this.setOption('model', match.value, false);
+    if (this.interactive) {
+      // Signed out or unentitled: the host has no key, so `session/new` would fail; the notice
+      // below is shown instead, and `startSession()` runs again once `/login` succeeds.
+      await this.ensureSignedIn();
+      await this.startSession();
+    } else {
+      await this.openSession();
+      await this.applyMode();
+      if (this.args.model !== undefined) {
+        const match = findModel(this.configOptions, this.args.model);
+        if (!match) throw new Error(`unknown model ${this.args.model}; available: ${optionValues(this.configOptions, 'model').map((v) => modelId(v.value)).join(', ')}`);
+        await this.setOption('model', match.value, false);
+      }
+      if (this.args.effort !== undefined) await this.setOption('reasoning_effort', EFFORTS[this.args.effort], false);
     }
-    if (this.args.effort !== undefined) await this.setOption('reasoning_effort', EFFORTS[this.args.effort], false);
     if (this.tty) this.spinner.stop();
 
     if (!this.interactive) {
@@ -241,6 +266,7 @@ class App {
     this.drawHeader();
     if (this.tty) return this.tuiLoop();
     this.startRepl();
+    if (this.signIn?.blocked) this.printNotice(this.signIn.notice);
     if (this.args.prompt) this.enqueue(this.args.prompt);
     else this.rl.prompt();
     return undefined;
@@ -261,6 +287,8 @@ class App {
     pushKeys((_text, key) => {
       if (diffKey(key)) {
         this.diffKey(diffKey(key));
+      } else if (this.loginAbort && key.name === 'escape') {
+        this.loginAbort.abort();
       } else if ((key.ctrl && key.name === 'c') || key.name === 'escape') {
         this.runtime?.cancel(this.sessionId);
         this.screen.write(fg(PALETTE.orangeLight, '\n  cancelling…\n'));
@@ -268,6 +296,7 @@ class App {
         this.cycleModeTui();
       }
     });
+    if (this.signIn?.blocked) this.printNotice(this.signIn.notice);
     if (this.args.prompt) await this.handleLine(this.args.prompt);
     for (;;) await this.handleLine(await this.composer.read());
   }
@@ -317,12 +346,32 @@ class App {
     return undefined;
   }
 
+  /** Slash commands runnable while `this.signIn` is blocked; anything else refuses with the notice. */
+  static SIGNED_OUT_ALLOWED = new Set(['login', 'logout', 'help', '?', 'clear']);
+
   async handleLine(raw) {
     const line = raw.trim();
-    if (!line) return;
+    if (!line) {
+      if (this.signIn?.blocked && !this.signIn.busy) await this.command('/login');
+      else if (!this.sessionId) await this.startSession();
+      return;
+    }
     if (/^(exit|quit)$/i.test(line)) {
       await this.exit();
       return;
+    }
+    if (this.signIn?.blocked) {
+      const name = line.startsWith('/') ? line.slice(1).split(/\s+/)[0].toLowerCase() : undefined;
+      if (!name || !App.SIGNED_OUT_ALLOWED.has(name)) {
+        this.printNotice(this.signIn.notice);
+        return;
+      }
+    } else if (!this.sessionId) {
+      const name = line.startsWith('/') ? line.slice(1).split(/\s+/)[0].toLowerCase() : undefined;
+      if (!name || !App.SIGNED_OUT_ALLOWED.has(name)) {
+        await this.startSession();
+        if (!this.sessionId) return;
+      }
     }
     this.busy = true;
     try {
@@ -368,7 +417,7 @@ class App {
   }
 
   async startRuntime() {
-    const runtime = new HarnessRuntime({ workspace: this.workspace });
+    const runtime = this.runtimeFactory({ workspace: this.workspace });
     runtime.on('update', (sessionId, update) => {
       if (runtime === this.runtime && sessionId === this.sessionId && !this.quiet) this.renderer.update(update);
     });
@@ -399,6 +448,102 @@ class App {
     this.mode = next;
     this.settings.mode = next.id;
     save(this.settings);
+  }
+
+  /**
+   * The entitlement gate, checked in place for an interactive launch: it never exits the process.
+   * Ok sets the env vars the ACP host and its children read; not ok or offline leaves `this.signIn`
+   * blocked (or warns and continues), and `tuiLoop`/`startRepl` show the notice.
+   */
+  async ensureSignedIn() {
+    this.signIn = new SignInState({
+      loginFn: () => this.runLogin(),
+      checkGateFn: () => this.checkGateFn(),
+      restartHostFn: (gate) => this.onSignedIn(gate),
+    });
+    const gate = this.signIn.applyGate(await this.checkGateFn());
+    if (gate.warning) process.stderr.write(style.yellow(`${gate.warning}\n`));
+    if (gate.ok) this.applyGateEnv(gate);
+  }
+
+  /**
+   * Create the session (once), skipped entirely while signed out or unentitled: the host has no key
+   * in that state, so `session/new` would fail with an internal error rather than a clean 401. A
+   * `session/new` failure while signed in is shown as a notice instead of crashing the client;
+   * `handleLine`/`drain` retry it on the next submitted line.
+   */
+  async startSession() {
+    if (this.sessionId || this.signIn?.blocked) return;
+    try {
+      await this.openSession();
+      await this.applyMode();
+      if (this.args.model !== undefined) {
+        const match = findModel(this.configOptions, this.args.model);
+        if (match) await this.setOption('model', match.value, false);
+      }
+      if (this.args.effort !== undefined) await this.setOption('reasoning_effort', EFFORTS[this.args.effort], false);
+    } catch (error) {
+      this.sessionId = null;
+      this.printNotice(`Could not start a session: ${explain(error)}. Press Enter to retry.`);
+    }
+  }
+
+  /** Set the env vars the ACP host (and the `plexar` provider inside it) read for the signed-in key and model lists. */
+  applyGateEnv(gate) {
+    process.env.PLEXAR_HARNESS_KEY = gate.key;
+    if (gate.models !== undefined) process.env.PLEXAR_HARNESS_MODELS = JSON.stringify(gate.models);
+    if (gate.allModels !== undefined) process.env.PLEXAR_HARNESS_ALL_MODELS = JSON.stringify(gate.allModels);
+  }
+
+  /** `SignInState`'s `loginFn`: the loopback PKCE flow, Esc-cancellable while it waits on the browser. */
+  async runLogin() {
+    if (this.loginFnOverride) return this.loginFnOverride();
+    this.loginAbort = new AbortController();
+    this.printNotice(SIGNIN_NOTICE.waiting);
+    try {
+      const code = await login({ signal: this.loginAbort.signal });
+      return { ok: code === 0 };
+    } finally {
+      this.loginAbort = null;
+    }
+  }
+
+  /**
+   * `SignInState`'s `restartHostFn`: apply the new gate's env vars, then restart the ACP host child
+   * so it inherits the key, resuming the session that was open.
+   */
+  async onSignedIn(gate) {
+    this.applyGateEnv(gate);
+    const resumeId = this.sessionId;
+    // `runtime`'s own `exit` handler treats an unexpected child exit as fatal unless `closing` is
+    // set, same as `shutdown()`; this restart is intentional, so it borrows that flag too.
+    this.closing = true;
+    await this.runtime.stop();
+    this.closing = false;
+    await this.startRuntime();
+    this.mode = undefined;
+    if (resumeId) {
+      const result = await this.runtime.resumeSession(resumeId);
+      this.sessionId = resumeId;
+      this.configOptions = result?.configOptions ?? this.configOptions;
+      await this.applyMode();
+    } else {
+      // No session existed yet (the signed-out start skipped `session/new`): create the first one
+      // now that the host has a key, applying any `--model`/`--effort` launch flags too.
+      this.sessionId = null;
+      await this.startSession();
+    }
+  }
+
+  /** Print a styled notice, working around an open composer frame the way `showUpdate` does. */
+  printNotice(text) {
+    if (this.composer?.active) {
+      this.composer.erase();
+      process.stdout.write(`  ${fg(PALETTE.orange, text)}\n`);
+      this.composer.draw();
+    } else {
+      process.stdout.write(`  ${fg(PALETTE.orange, text)}\n`);
+    }
   }
 
   async openSession() {
@@ -471,9 +616,26 @@ class App {
     this.busy = true;
     while (this.queue.length > 0) {
       const line = this.queue.shift().trim();
-      if (!line) continue;
+      if (!line) {
+        if (this.signIn?.blocked && !this.signIn.busy) await this.command('/login');
+        else if (!this.sessionId) await this.startSession();
+        continue;
+      }
       // A bare `exit` or `quit` means the user wants out, as in `claude` and `codex`; it never reaches the model.
       if (/^(exit|quit)$/i.test(line)) return this.exit();
+      if (this.signIn?.blocked) {
+        const name = line.startsWith('/') ? line.slice(1).split(/\s+/)[0].toLowerCase() : undefined;
+        if (!name || !App.SIGNED_OUT_ALLOWED.has(name)) {
+          this.printNotice(this.signIn.notice);
+          continue;
+        }
+      } else if (!this.sessionId) {
+        const name = line.startsWith('/') ? line.slice(1).split(/\s+/)[0].toLowerCase() : undefined;
+        if (!name || !App.SIGNED_OUT_ALLOWED.has(name)) {
+          await this.startSession();
+          if (!this.sessionId) continue;
+        }
+      }
       try {
         if (line.startsWith('/')) await this.command(line);
         else await this.turn(line);
@@ -574,6 +736,23 @@ class App {
       case 'thinking':
         this.renderer.showThinking = arg ? arg === 'on' : !this.renderer.showThinking;
         return say(style.dim(`  thinking ${this.renderer.showThinking ? 'shown' : 'collapsed'}\n`));
+      case 'login': {
+        if (!this.signIn || !this.signIn.blocked) return say(style.dim('  already signed in\n'));
+        const result = await this.signIn.login();
+        if (!result.ok) say(style.yellow(`  ${this.signIn.notice}\n`));
+        return undefined;
+      }
+      case 'logout': {
+        await logout();
+        if (this.signIn) {
+          this.signIn.status = 'signed-out';
+          this.signIn.reason = undefined;
+        }
+        delete process.env.PLEXAR_HARNESS_KEY;
+        delete process.env.PLEXAR_HARNESS_MODELS;
+        delete process.env.PLEXAR_HARNESS_ALL_MODELS;
+        return undefined;
+      }
       default:
         // Harness commands (`/compact`, `/goal`, `/permission`, ...) run in the harness; unknown ones reach the model.
         return this.turn(line);
@@ -630,7 +809,7 @@ class App {
     this.rl?.close();
     this.spinner.stop();
     if (this.tty) stopKeys();
-    process.stdout.write(style.dim(`\nresume with: plexar-harness --resume ${this.sessionId}\n`));
+    if (this.sessionId) process.stdout.write(style.dim(`\nresume with: plexar-harness --resume ${this.sessionId}\n`));
     await this.shutdown();
     process.exit(0);
   }
@@ -654,10 +833,13 @@ function runExport(argv) {
   process.exit(child.status ?? 1);
 }
 
-if (process.argv[2] === 'export') runExport(process.argv.slice(3));
-if (process.argv[2] === 'login') process.exit(await login({ noBrowser: process.argv.includes('--no-browser') }));
-if (process.argv[2] === 'logout') process.exit(await logout());
-if (process.argv[2] === 'update') process.exit(runUpdate());
+// Runs only when this file is the process's entry point, not when a test imports `App` from it.
+const isMain = process.argv[1] !== undefined && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
+
+if (isMain && process.argv[2] === 'export') runExport(process.argv.slice(3));
+if (isMain && process.argv[2] === 'login') process.exit(await login({ noBrowser: process.argv.includes('--no-browser') }));
+if (isMain && process.argv[2] === 'logout') process.exit(await logout());
+if (isMain && process.argv[2] === 'update') process.exit(runUpdate());
 
 /**
  * Entitlement gate run before starting any Host (`login`, `logout`, `update`, `--help`, `--version`
@@ -681,27 +863,49 @@ async function passGate() {
   return true;
 }
 
-const subcommand = process.argv[2];
-if (subcommand === 'web') {
-  if (await passGate()) {
-    const { launchWeb } = await import('./acp-launch.mjs');
-    launchWeb(process.argv.slice(3));
+if (isMain) {
+  const subcommand = process.argv[2];
+  if (subcommand === 'web') {
+    // Not signed in on a real terminal: sign in here first, then launch, instead of just printing
+    // the message (there is no in-app surface for `web` to show it in). A piped/non-TTY caller keeps
+    // the plain message, since there is no one to sign in.
+    let gate = await checkGate();
+    if (!gate.ok && SIGNED_OUT_MESSAGES.has(gate.message) && process.stdin.isTTY) {
+      if (await login() === 0) gate = await checkGate();
+    }
+    if (!gate.ok) {
+      process.stderr.write(style.red(`${gate.message}\n`));
+      process.exitCode = gate.exitCode;
+    } else {
+      if (gate.warning) process.stderr.write(style.yellow(`${gate.warning}\n`));
+      process.env.PLEXAR_HARNESS_KEY = gate.key;
+      if (gate.models !== undefined) process.env.PLEXAR_HARNESS_MODELS = JSON.stringify(gate.models);
+      if (gate.allModels !== undefined) process.env.PLEXAR_HARNESS_ALL_MODELS = JSON.stringify(gate.allModels);
+      const { launchWeb } = await import('./acp-launch.mjs');
+      launchWeb(process.argv.slice(3));
+    }
   }
-}
-if (subcommand === 'acp') {
-  if (await passGate()) {
-    const { launchAcp } = await import('./acp-launch.mjs');
-    await launchAcp(process.argv.slice(3));
+  if (subcommand === 'acp') {
+    if (await passGate()) {
+      const { launchAcp } = await import('./acp-launch.mjs');
+      await launchAcp(process.argv.slice(3));
+    }
   }
-}
 
-// `acp` and `web` hand the process to their own launcher above; everything below is the interactive client.
-if (!GATE_EXEMPT_COMMANDS.has(subcommand) && subcommand !== 'acp' && subcommand !== 'web' && subcommand !== 'export') try {
-  const args = parseCli();
-  if (args.help) process.stdout.write(HELP);
-  else if (args.version) process.stdout.write(`${VERSION}\n`);
-  else if (await passGate()) await new App(args).run();
-} catch (error) {
-  process.stderr.write(style.red(`plexar-harness: ${explain(error)}\n`));
-  process.exit(1);
+  // `acp` and `web` hand the process to their own launcher above; everything below is the interactive client.
+  if (!GATE_EXEMPT_COMMANDS.has(subcommand) && subcommand !== 'acp' && subcommand !== 'web' && subcommand !== 'export') try {
+    const args = parseCli();
+    if (args.help) process.stdout.write(HELP);
+    else if (args.version) process.stdout.write(`${VERSION}\n`);
+    // `-p` cannot prompt for sign-in, so it keeps the old blocking gate; the interactive client checks
+    // it in place instead (`App#ensureSignedIn`), so it never exits before the composer opens.
+    else if (args.print) {
+      if (await passGate()) await new App(args).run();
+    } else {
+      await new App(args).run();
+    }
+  } catch (error) {
+    process.stderr.write(style.red(`plexar-harness: ${explain(error)}\n`));
+    process.exit(1);
+  }
 }

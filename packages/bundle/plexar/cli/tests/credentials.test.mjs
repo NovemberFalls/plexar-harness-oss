@@ -46,14 +46,14 @@ test('deleteKey: a missing entry is not an error', () => {
   }
 });
 
-test('resolveKey: PLEXAR_HARNESS_KEY wins over the keyring', () => {
+test('resolveKey: the keyring wins over PLEXAR_HARNESS_KEY', () => {
   const store = new Map();
   const restore = _withEntryFactory(fakeEntryFactory(store));
   const previous = process.env.PLEXAR_HARNESS_KEY;
   process.env.PLEXAR_HARNESS_KEY = 'env-key';
   storeKey('keyring-key');
   try {
-    assert.deepEqual(resolveKey(), { key: 'env-key', source: 'env' });
+    assert.deepEqual(resolveKey(), { key: 'keyring-key', source: 'keyring' });
   } finally {
     restore();
     if (previous === undefined) delete process.env.PLEXAR_HARNESS_KEY;
@@ -61,17 +61,17 @@ test('resolveKey: PLEXAR_HARNESS_KEY wins over the keyring', () => {
   }
 });
 
-test('resolveKey: falls back to the keyring when the env override is unset', () => {
+test('resolveKey: falls back to PLEXAR_HARNESS_KEY when the keyring is empty', () => {
   const store = new Map();
   const restore = _withEntryFactory(fakeEntryFactory(store));
   const previous = process.env.PLEXAR_HARNESS_KEY;
-  delete process.env.PLEXAR_HARNESS_KEY;
-  storeKey('keyring-key');
+  process.env.PLEXAR_HARNESS_KEY = 'env-key';
   try {
-    assert.deepEqual(resolveKey(), { key: 'keyring-key', source: 'keyring' });
+    assert.deepEqual(resolveKey(), { key: 'env-key', source: 'env' });
   } finally {
     restore();
-    if (previous !== undefined) process.env.PLEXAR_HARNESS_KEY = previous;
+    if (previous === undefined) delete process.env.PLEXAR_HARNESS_KEY;
+    else process.env.PLEXAR_HARNESS_KEY = previous;
   }
 });
 

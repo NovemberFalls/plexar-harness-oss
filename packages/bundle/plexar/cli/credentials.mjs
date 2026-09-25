@@ -49,11 +49,13 @@ export function deleteKey() {
 }
 
 /**
- * The key to use: the `PLEXAR_HARNESS_KEY` env override when set, else the OS credential store.
+ * The key to use: the OS credential store first, falling back to the `PLEXAR_HARNESS_KEY` env
+ * override only when the store holds no key. A real sign-in through the OS store always wins, so
+ * a stale shared `PLEXAR_HARNESS_KEY` (e.g. a revoked developer key) never shadows it.
  * @returns {{key: string, source: 'env' | 'keyring'} | undefined}
  */
 export function resolveKey() {
-  if (process.env.PLEXAR_HARNESS_KEY) return { key: process.env.PLEXAR_HARNESS_KEY, source: 'env' };
   const key = loadKey();
-  return key ? { key, source: 'keyring' } : undefined;
+  if (key) return { key, source: 'keyring' };
+  return process.env.PLEXAR_HARNESS_KEY ? { key: process.env.PLEXAR_HARNESS_KEY, source: 'env' } : undefined;
 }
