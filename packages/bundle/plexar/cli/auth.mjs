@@ -11,7 +11,7 @@ import { deleteKey, resolveKey, storeKey } from './credentials.mjs';
 
 /** Rig base URL: `PLEXAR_RIG_URL`, else the shared rig. */
 export function rigUrl() {
-  return process.env.PLEXAR_RIG_URL ?? 'https://plexar-llm.boord-its.com';
+  return process.env.PLEXAR_RIG_URL ?? 'https://llm.plexar.tech';
 }
 
 /** Plain-language copy for a `me` `reason`, a 401, or a mid-session 403 revocation. */

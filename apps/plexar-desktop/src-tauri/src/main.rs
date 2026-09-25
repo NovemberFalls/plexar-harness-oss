@@ -87,7 +87,7 @@ const KEYRING_USER: &str = "default";
 
 /// Default rig base URL, overridden by `PLEXAR_RIG_URL` (same default as the bundle's
 /// `llm-pi-ai` provider config in `packages/bundle/plexar/cordis.patch.yml`).
-const DEFAULT_RIG_URL: &str = "https://plexar-llm.boord-its.com";
+const DEFAULT_RIG_URL: &str = "https://llm.plexar.tech";
 
 fn rig_url() -> String {
     std::env::var("PLEXAR_RIG_URL").unwrap_or_else(|_| DEFAULT_RIG_URL.to_string())

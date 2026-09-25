@@ -92,7 +92,7 @@ A `cordis.patch.yml` file is a YAML list. Each entry is one of:
     config:
       providers:
         plexar:
-          baseURL: !!js (process.env.PLEXAR_RIG_URL ?? 'https://plexar-llm.boord-its.com') + '/v1'
+          baseURL: !!js (process.env.PLEXAR_RIG_URL ?? 'https://llm.plexar.tech') + '/v1'
           models:
             - id: !!js process.env.PLEXAR_MODEL ?? 'qwen3.8-27b'
   ```

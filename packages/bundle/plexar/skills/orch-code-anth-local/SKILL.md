@@ -10,7 +10,7 @@ metadata:
 
 > **Running in Plexar Harness.** This skill was written for Claude Code; read its tool names through this map.
 > - `Agent` tool → the harness `subagent` tool (in-process child agent; `wait_agent` / `list_agents` to collect results).
-> - Lane aliases `haiku` / `sonnet` / `opus` → there is one rig model (`qwen3.8-27b`); express a lane as effort instead: MUNDANE → `off`, WORKHORSE and CRITICAL → `high`.
+> - Lane aliases `haiku` / `sonnet` / `opus` → there is one primary rig model (`Qwen/Qwen3.6-35B-A3B`; escalation `prism-ml/Ternary-Bonsai-2-27B`); express a lane as effort instead: MUNDANE → `off`, WORKHORSE and CRITICAL → `high`.
 > - `Bash` / `PowerShell` → `bash` / `pwsh`; `Read` / `Write` / `Edit` → `read` / `write` / `edit`.
 > - `plexar_agents` (ledger, cards) is Python in `C:\Code\Personal\plexar-framework`; call it through `pwsh`/`bash` with that folder on `PYTHONPATH`.
 > - Anything this skill names that the harness lacks (e.g. `ToolSearch`, `Monitor`) is unavailable here; do that step by hand or skip it and say so.
@@ -275,7 +275,7 @@ live `/api/status` + `/v1/models`; the 16 from the running container's argv, boa
 
 - **Engine:** the Plexar rig — vLLM, `qwen3.8-27b` (moved to FP8, owner 2026-09-14), tensor-parallel across two
   3090s, `max_model_len` 131,072, MTP speculative decoding. Reached ONLY through the gateway
-  `https://plexar-llm.boord-its.com` (Bearer key; OpenAI `/v1/chat/completions` and Anthropic
+  `https://llm.plexar.tech` (Bearer key; OpenAI `/v1/chat/completions` and Anthropic
   `/v1/messages` both served). There is no engine on this desktop; `127.0.0.1:8760`, `:1234`
   and `:1235` here are retired and a profile naming them is STALE (treat as `PROFILE-MISSING`).
 - **`max_num_seqs = 16`.** vLLM continuous batching runs up to 16 sequences through the GPUs

@@ -4,4 +4,4 @@
 - id: acp
   config:
     provider: plexar
-    model: !!js process.env.PLEXAR_MODEL ?? 'qwen3.8-27b'
+    model: !!js process.env.PLEXAR_MODEL ?? 'Qwen/Qwen3.6-35B-A3B'

@@ -6,8 +6,8 @@
 #
 # Env:
 #   PLEXAR_HARNESS_KEY  bearer key minted by the rig (required off-loopback)
-#   PLEXAR_RIG_URL      rig base, default https://plexar-llm.boord-its.com
-#   PLEXAR_MODEL        served_model_name, default qwen3.8-27b
+#   PLEXAR_RIG_URL      rig base, default https://llm.plexar.tech
+#   PLEXAR_MODEL        served_model_name, default Qwen/Qwen3.6-35B-A3B
 
 # ---- model route: the rig, via the OpenAI-compatible adapter --------------
 - id: llm-pi-ai
@@ -19,7 +19,7 @@
         api: openai-completions
         # Preselected effort; the picker lists the model's levels with no separate "Default" row.
         reasoning: high
-        baseURL: !!js (process.env.PLEXAR_RIG_URL ?? 'https://plexar-llm.boord-its.com') + '/v1'
+        baseURL: !!js (process.env.PLEXAR_RIG_URL ?? 'https://llm.plexar.tech') + '/v1'
         retryPolicy:
           mode: normal
           maxRetries: 2
@@ -29,11 +29,11 @@
         models: !!js |-
           (() => {
             const known = {
-              'qwen3.8-27b': {
-                name: 'Qwen3.8 27B', input: ['text', 'image'], contextWindow: 131072, maxTokens: 16384,
+              'Qwen/Qwen3.6-35B-A3B': {
+                name: 'Qwen3.6 35B', input: ['text'], contextWindow: 131072, maxTokens: 16384,
                 compat: { thinkingFormat: 'qwen-chat-template' }, reasoningEfforts: { off: null, high: 'high' },
               },
-              'gemma-4-26b-fp8': { name: 'Gemma 4 26B', input: ['text', 'image'], contextWindow: 131072, maxTokens: 16384 },
+              'prism-ml/Ternary-Bonsai-2-27B': { name: 'Bonsai 2 27B', input: ['text'], contextWindow: 131072, maxTokens: 16384 },
             };
             const fromTable = id => ({ id, ...known[id] });
             let served;
@@ -62,7 +62,7 @@
 - id: agent-default-model
   config:
     provider: plexar
-    model: !!js process.env.PLEXAR_MODEL ?? 'qwen3.8-27b'
+    model: !!js process.env.PLEXAR_MODEL ?? 'Qwen/Qwen3.6-35B-A3B'
 
 # ---- persona ------------------------------------------------------------------
 - id: system-prompt

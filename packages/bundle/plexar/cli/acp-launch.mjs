@@ -62,7 +62,7 @@ function ensureProfile() {
 }
 
 async function preflight(key) {
-  const base = (process.env.PLEXAR_RIG_URL ?? 'https://plexar-llm.boord-its.com').replace(/\/$/, '');
+  const base = (process.env.PLEXAR_RIG_URL ?? 'https://llm.plexar.tech').replace(/\/$/, '');
   let response;
   try {
     response = await fetch(`${base}/v1/models`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(8000) });

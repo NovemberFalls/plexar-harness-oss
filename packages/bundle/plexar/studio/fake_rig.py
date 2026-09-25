@@ -17,7 +17,7 @@ import os
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-MODEL = os.environ.get("PLEXAR_MODEL", "qwen3.8-27b")
+MODEL = os.environ.get("PLEXAR_MODEL", "Qwen/Qwen3.6-35B-A3B")
 REPLY = os.environ.get("FAKE_REPLY", "PLEXAR_OK")
 
 

@@ -23,7 +23,7 @@ const USER = 'default'
 
 /** Rig base URL: `PLEXAR_RIG_URL`, else the shared rig (matching `cli/auth.mjs`'s `rigUrl()`). */
 function rigUrl(): string {
-  return process.env['PLEXAR_RIG_URL'] ?? 'https://plexar-llm.boord-its.com'
+  return process.env['PLEXAR_RIG_URL'] ?? 'https://llm.plexar.tech'
 }
 
 /** The `Entry` constructor used to reach the OS credential store; overridable in tests. */

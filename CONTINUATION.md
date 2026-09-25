@@ -71,7 +71,7 @@ mount. Measured faster than Claude Code and Codex on the same tasks: local rig, 
 
 ## Rig and key
 
-- Route `plexar` → `https://plexar-llm.boord-its.com/v1` (public; default since 2026-09-23, because the LAN address `http://192.168.2.228:8760` only answers on Len's LAN), model `qwen3.8-27b`. Overrides: `PLEXAR_RIG_URL`, `PLEXAR_MODEL`.
+- Route `plexar` → `https://llm.plexar.tech/v1` (public; default since 2026-09-23, because the LAN address `http://192.168.2.228:8760` only answers on Len's LAN), model `qwen3.8-27b`. Overrides: `PLEXAR_RIG_URL`, `PLEXAR_MODEL`.
 - Per-person sign-in (contract §10p, live 2026-09-24): `plexar-harness login` or the desktop app's Sign in with Google stores a personal key in Windows Credential Manager ("Plexar Harness"); every launch checks `/api/harness/me`. `PLEXAR_HARNESS_KEY` remains a developer override only. The shared key `key_9dfcca42cccd49db` ("Plexar Harness") is PAUSED and will be revoked after QA.
 - The rig owner credential never leaves the rig. Mint keys over `ssh -b 192.168.2.23 len@192.168.2.228` against `127.0.0.1:8760`.
 - The work VPN (WireGuard) hijacks `192.168.2.0/24`; drop it if the rig times out.

@@ -15,7 +15,7 @@ export function explain(error) {
     return 'The Plexar rig refused the key in PLEXAR_HARNESS_KEY. Check it, or request a new one from your Plexar admin.';
   }
   if (/ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH|fetch failed/.test(text)) {
-    return `Could not reach the Plexar rig at ${process.env.PLEXAR_RIG_URL ?? 'https://plexar-llm.boord-its.com'}. Check the network, or set PLEXAR_RIG_URL to a rig you can reach.`;
+    return `Could not reach the Plexar rig at ${process.env.PLEXAR_RIG_URL ?? 'https://llm.plexar.tech'}. Check the network, or set PLEXAR_RIG_URL to a rig you can reach.`;
   }
   return text;
 }

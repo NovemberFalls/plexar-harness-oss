@@ -191,8 +191,15 @@ const { spawnSync } = await import('node:child_process');
 const { fileURLToPath } = await import('node:url');
 const env = { ...process.env };
 delete env.PLEXAR_HARNESS_KEY;
-const noKey = spawnSync(process.execPath, [fileURLToPath(`${cli}plexar-harness.mjs`), '-p', 'hi'], { env, encoding: 'utf8' });
-check('no key: exits 1 with request instructions', noKey.status === 1 && noKey.stdout.includes('No Plexar key found') && noKey.stdout.includes('PLEXAR_HARNESS_KEY'), `${noKey.status} ${noKey.stdout}`);
+// Signed-out case only: once this computer holds a signed-in key, the gate would ask plexar-llm instead.
+const { loadKey } = await import(`${cli}credentials.mjs`);
+if (!loadKey()) {
+  const noKey = spawnSync(process.execPath, [fileURLToPath(`${cli}plexar-harness.mjs`), '-p', 'hi'], { env, encoding: 'utf8' });
+  check('no key: exits 1 and says to sign in', noKey.status === 1 && noKey.stderr.includes('Not signed in. Run: plexar-harness login'),
+    `${noKey.status} ${noKey.stderr}`);
+} else {
+  console.log('SKIP no key: this computer is signed in');
+}
 
 console.log(fails.length ? `GATE FAIL ${fails.length}` : 'GATE PASS');
 process.exit(fails.length ? 1 : 0);

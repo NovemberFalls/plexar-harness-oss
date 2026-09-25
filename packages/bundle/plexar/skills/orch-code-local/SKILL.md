@@ -10,7 +10,7 @@ metadata:
 
 > **Running in Plexar Harness.** This skill was written for Claude Code; read its tool names through this map.
 > - `Agent` tool → the harness `subagent` tool (in-process child agent; `wait_agent` / `list_agents` to collect results).
-> - Lane aliases `haiku` / `sonnet` / `opus` → there is one rig model (`qwen3.8-27b`); express a lane as effort instead: MUNDANE → `off`, WORKHORSE and CRITICAL → `high`.
+> - Lane aliases `haiku` / `sonnet` / `opus` → there is one primary rig model (`Qwen/Qwen3.6-35B-A3B`; escalation `prism-ml/Ternary-Bonsai-2-27B`); express a lane as effort instead: MUNDANE → `off`, WORKHORSE and CRITICAL → `high`.
 > - `Bash` / `PowerShell` → `bash` / `pwsh`; `Read` / `Write` / `Edit` → `read` / `write` / `edit`.
 > - `plexar_agents` (ledger, cards) is Python in `C:\Code\Personal\plexar-framework`; call it through `pwsh`/`bash` with that folder on `PYTHONPATH`.
 > - Anything this skill names that the harness lacks (e.g. `ToolSearch`, `Monitor`) is unavailable here; do that step by hand or skip it and say so.

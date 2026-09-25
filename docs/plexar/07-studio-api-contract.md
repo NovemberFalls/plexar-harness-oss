@@ -56,7 +56,7 @@ After the checks, failures surface on the wire: a rig error during a turn is a J
 
 **Keys:** the only credential Studio passes is `PLEXAR_HARNESS_KEY` in the child environment, one per user. The launch environment wins over every other source (the harness's stored-credentials file, the project `.env`, the harness-home `.env`; `packages/credentials/credentials-local/README.md`), so a key Studio sets cannot be shadowed. When Studio does not set it, a key from those files is used, so Studio should always set it explicitly. Keys are minted on the rig by its owner (`ssh` to the rig, rig console); a self-service "request a key" page in the plexar-llm dashboard is harness work item 11, not built.
 
-**Rig address:** the default is `https://plexar-llm.boord-its.com` (public). `PLEXAR_RIG_URL` overrides it; the LAN address `http://192.168.2.228:8760` only answers on Len's LAN.
+**Rig address:** the default is `https://llm.plexar.tech` (public). `PLEXAR_RIG_URL` overrides it; the LAN address `http://192.168.2.228:8760` only answers on Len's LAN.
 
 **Effort is per model.** `reasoning_effort` is built from the currently selected model (`packages/acp/acp/src/model-control.ts`): its choices are that model's declared efforts, and the option is omitted entirely for a model that declares no reasoning. After `set_config_option` changes `model`, read the `configOptions` in its reply (the full new list) and redraw the effort picker from it; a later `config_option_update` notification carries the same list when the provider catalog changes. Today the `plexar` provider declares one chat model, `qwen3.8-27b`, with efforts `off` and `high` plus "Provider default" (value `""`).
 
