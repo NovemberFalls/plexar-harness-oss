@@ -21,9 +21,16 @@ describe('PLEXAR_GLASS_CSS', () => {
     expect(PLEXAR_GLASS_CSS).toContain('--dsw-alias-toast-bg: rgba(')
   })
 
-  it('paints a soft Plexar-orange radial gradient behind the glass in both themes', () => {
-    expect(PLEXAR_GLASS_CSS).toContain('rgba(255, 106, 0,')
-    expect(PLEXAR_GLASS_CSS).toContain('rgba(255, 176, 102,')
+  it('paints a soft Plexar-orange radial gradient behind the glass in both themes, from the shared accent tokens', () => {
+    expect(PLEXAR_GLASS_CSS).toContain('color-mix(in srgb, var(--px-accent)')
+    expect(PLEXAR_GLASS_CSS).toContain('color-mix(in srgb, var(--px-accent-soft)')
+  })
+
+  it('maps the dark-theme base background and glass fills onto the shared --px-* tokens', () => {
+    expect(PLEXAR_GLASS_CSS).toContain('--dsw-alias-bg-base: var(--px-bg);')
+    expect(PLEXAR_GLASS_CSS).toContain('color-mix(in srgb, var(--px-bg-2)')
+    expect(PLEXAR_GLASS_CSS).toContain('color-mix(in srgb, var(--px-surface)')
+    expect(PLEXAR_GLASS_CSS).toContain('color-mix(in srgb, var(--px-elev)')
   })
 
   it('falls back to opaque surfaces and no blur under prefers-reduced-transparency', () => {

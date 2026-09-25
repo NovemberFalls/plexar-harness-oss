@@ -1,12 +1,13 @@
 import type { SidebarBrandMarkOwnerProps } from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import { PLEXAR_MARK_PNG } from './mark.ts'
 
-/** Orange gradient text used for the product name wherever it appears. */
+/** Orange gradient text used for the product name wherever it appears, from the shared accent tokens. */
 const GRADIENT_TEXT = {
-  background: 'linear-gradient(90deg, #ff6a00, #ffb066)',
+  background: 'linear-gradient(90deg, var(--px-accent), var(--px-accent-soft))',
   WebkitBackgroundClip: 'text',
   backgroundClip: 'text',
   color: 'transparent',
+  fontFamily: 'var(--px-font-display)',
 } as const
 
 /** The Plexar P mark. */

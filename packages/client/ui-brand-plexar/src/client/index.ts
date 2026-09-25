@@ -6,6 +6,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { PlexarBrandMark, PlexarBrandName, PlexarHeroHeadline, PlexarHeroMark } from './Brand.tsx'
 import { installGlass, installPalette } from './palette.ts'
 import { installAurora, isAuroraEnabled, setAuroraEnabled } from './aurora.ts'
+import { installTokens } from './tokens/index.ts'
 
 export type { AuroraPreference } from './aurora.ts'
 
@@ -17,6 +18,8 @@ export const inject = ['slots']
  * @param ctx - Client root context.
  */
 export function apply(ctx: ClientContext): void {
+  // First: later brand sheets (palette, glass, aurora) read var(--px-*).
+  ctx.effect(() => installTokens(document), 'plexar shared tokens')
   ctx.effect(() => installPalette(document), 'plexar accent palette')
   ctx.effect(() => installGlass(document), 'plexar glassmorphism')
   ctx.effect(() => installAurora(document), 'plexar aurora background')

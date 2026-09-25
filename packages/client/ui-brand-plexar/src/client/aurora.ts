@@ -4,7 +4,9 @@
  * `screen` on dark themes (it can only brighten, so text stays readable) and a faint `multiply`
  * tint on light themes. Only `transform` and `opacity` animate, which the compositor
  * handles without repainting the page. `prefers-reduced-motion: reduce` stops the movement;
- * `prefers-reduced-transparency: reduce` hides the layer.
+ * `prefers-reduced-transparency: reduce` hides the layer. The teal and violet ribbon stops stay
+ * literal decorative colors with no brand-token equivalent; the orange stops derive from the
+ * shared `--px-accent`/`--px-accent-soft` tokens.
  */
 
 /** Aurora sheet: the container, three ribbons, and their drift and flicker keyframes. */
@@ -38,7 +40,7 @@ export const PLEXAR_AURORA_CSS = `
 
 [data-plexar-aurora] > span:nth-child(1) {
   bottom: -18%;
-  background: linear-gradient(90deg, transparent 5%, rgba(255, 106, 0, 0.55) 30%, rgba(255, 176, 102, 0.45) 55%, transparent 85%);
+  background: linear-gradient(90deg, transparent 5%, color-mix(in srgb, var(--px-accent) 55%, transparent) 30%, color-mix(in srgb, var(--px-accent-soft) 45%, transparent) 55%, transparent 85%);
   animation: plexar-aurora-drift-a 26s ease-in-out infinite alternate, plexar-aurora-flicker 12s ease-in-out infinite;
 }
 
@@ -50,7 +52,7 @@ export const PLEXAR_AURORA_CSS = `
 
 [data-plexar-aurora] > span:nth-child(3) {
   bottom: -26%;
-  background: linear-gradient(90deg, transparent 15%, rgba(214, 90, 255, 0.28) 40%, rgba(255, 106, 0, 0.35) 70%, transparent 95%);
+  background: linear-gradient(90deg, transparent 15%, rgba(214, 90, 255, 0.28) 40%, color-mix(in srgb, var(--px-accent) 35%, transparent) 70%, transparent 95%);
   animation: plexar-aurora-drift-a 41s ease-in-out -12s infinite alternate-reverse, plexar-aurora-flicker 14s ease-in-out -7s infinite;
 }
 
