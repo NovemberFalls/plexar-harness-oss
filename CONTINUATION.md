@@ -108,6 +108,7 @@ mount. Measured faster than Claude Code and Codex on the same tasks: local rig, 
 - `pnpm-lock.yaml`: regenerated for the two workspace packages.
 - `packages/llm/llm-pi-ai/src/adapter.ts` (+ README, one test): the provider-level `reasoning` default is not sent to a model with no reasoning levels (Gemma on the rig route failed every turn with UNSUPPORTED_REASONING_EFFORT). Candidate for an upstream PR.
 - `packages/acp/acp/src/session.ts` (+ optional `dsh-commands` peer in its `package.json`, `tsconfig.json`, and a type import in `src/index.ts`): `runCommand` routes one-line `/command` prompts to the harness command registry, so `/permission`, `/compact` and `/goal` work over ACP. Candidate for an upstream PR.
+- `packages/boot/app-boot/src/index.ts` (+ README) and `packages/bundle/web-app/src/index.ts` (+ README): N68 — `addHarnessSourceSection` takes a `productName` argument (default `'DeepSeek Harness'`), and `dsh-web-app`'s `Config` gains `productName` and `developerContext` so a Plexar session's prompt names Plexar Harness and drops the harness-source checkout section plus the HMR / `pnpm run dev:web` / apps/web Vite sentences; unset options reproduce upstream's byte-identical text. Candidate for an upstream PR.
 
 ## Gotchas
 
