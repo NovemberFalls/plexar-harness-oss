@@ -1,5 +1,7 @@
+import { useEffect } from 'react'
 import type { SidebarBrandMarkOwnerProps } from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import { PLEXAR_MARK_PNG } from './mark.ts'
+import { auroraHeroOccupantMounted } from './aurora.ts'
 
 /** Orange gradient text used for the product name wherever it appears, from the shared accent tokens. */
 const GRADIENT_TEXT = {
@@ -24,13 +26,21 @@ export function PlexarBrandMark({ size }: SidebarBrandMarkOwnerProps) {
   )
 }
 
-/** The blank-session headline: the product name in the Plexar orange gradient. */
+/**
+ * The blank-session headline: the product name in the Plexar orange gradient. Rendered only when
+ * a session has no conversation yet; its mount/unmount drives the aurora background's visibility.
+ */
 export function PlexarHeroHeadline() {
+  useEffect(() => auroraHeroOccupantMounted(), [])
   return <span style={{ fontWeight: 600, ...GRADIENT_TEXT }}>Plexar Harness</span>
 }
 
-/** The Plexar P mark sized for the blank-session headline. */
+/**
+ * The Plexar P mark sized for the blank-session headline. Rendered only when a session has no
+ * conversation yet; its mount/unmount drives the aurora background's visibility.
+ */
 export function PlexarHeroMark({ size, className }: { size: number; className?: string | undefined }) {
+  useEffect(() => auroraHeroOccupantMounted(), [])
   return (
     <span className={className} style={{ display: 'inline-flex' }}>
       <PlexarBrandMark size={Math.round(size * 1.3)} />

@@ -7,6 +7,12 @@
  * `prefers-reduced-transparency: reduce` hides the layer. The teal and violet ribbon stops stay
  * literal decorative colors with no brand-token equivalent; the orange stops derive from the
  * shared `--px-accent`/`--px-accent-soft` tokens.
+ *
+ * The layer shows only while the viewer's switch is on AND at least one blank-session hero
+ * occupant (`PlexarHeroMark` / `PlexarHeroHeadline` in `Brand.tsx`) is mounted — those slots
+ * render only on the empty/loading screen, never behind an open conversation or terminal output.
+ * `auroraHeroOccupantMounted()` tracks the mounted count; the layer's `data-visible` attribute
+ * cross-fades over ~600ms rather than popping.
  */
 
 /** Aurora sheet: the container, three ribbons, and their drift and flicker keyframes. */
@@ -18,10 +24,15 @@ export const PLEXAR_AURORA_CSS = `
   z-index: 2147483000;
   pointer-events: none;
   mix-blend-mode: screen;
-  opacity: 0.32;
+  opacity: 0;
+  transition: opacity 600ms ease;
   overflow: hidden;
   -webkit-mask-image: linear-gradient(to top, #000 0%, #000 35%, transparent 100%);
   mask-image: linear-gradient(to top, #000 0%, #000 35%, transparent 100%);
+}
+
+[data-plexar-aurora][data-visible] {
+  opacity: 0.32;
 }
 
 [data-plexar-aurora][hidden] {
@@ -56,7 +67,7 @@ export const PLEXAR_AURORA_CSS = `
   animation: plexar-aurora-drift-a 41s ease-in-out -12s infinite alternate-reverse, plexar-aurora-flicker 14s ease-in-out -7s infinite;
 }
 
-html body:not([data-ds-dark-theme]) [data-plexar-aurora] {
+html body:not([data-ds-dark-theme]) [data-plexar-aurora][data-visible] {
   mix-blend-mode: multiply;
   opacity: 0.12;
 }
@@ -111,6 +122,32 @@ declare module '@deepseek-ai/cordis' {
 const PREFERENCE_KEY = 'plexar.aurora'
 /** Window event carrying a changed preference to the installed layer. */
 const CHANGE_EVENT = 'plexar:aurora'
+/** Window event carrying a changed hero-occupant mount count to the installed layer. */
+const HERO_MOUNT_CHANGE_EVENT = 'plexar:aurora-hero-mount'
+
+/**
+ * Count of currently mounted blank-session hero occupants (`PlexarHeroMark` / `PlexarHeroHeadline`),
+ * module-scoped because a page runs one installed aurora layer. Owned by this module; hero
+ * components change it only through `auroraHeroOccupantMounted`.
+ */
+let heroOccupantMountCount = 0
+
+/**
+ * Record that a blank-session hero occupant mounted, called from the occupant's own effect.
+ * The aurora shows only while this count is above zero (and the viewer switch is on).
+ * @returns unmount callback the same effect calls on cleanup; idempotent against double calls.
+ */
+export function auroraHeroOccupantMounted(): () => void {
+  heroOccupantMountCount += 1
+  window.dispatchEvent(new CustomEvent(HERO_MOUNT_CHANGE_EVENT))
+  let unmounted = false
+  return () => {
+    if (unmounted) return
+    unmounted = true
+    heroOccupantMountCount -= 1
+    window.dispatchEvent(new CustomEvent(HERO_MOUNT_CHANGE_EVENT))
+  }
+}
 
 /**
  * Whether the aurora is switched on for this viewer. On unless switched off; storage that
@@ -142,9 +179,11 @@ export function setAuroraEnabled(enabled: boolean): void {
 }
 
 /**
- * Add the aurora layer and its sheet to the document, hidden while the viewer has it off.
+ * Add the aurora layer and its sheet to the document. The layer cross-fades to visible only
+ * while the viewer's switch is on AND a blank-session hero occupant is mounted; the switch
+ * always wins when off.
  * @param doc - the page document.
- * @returns removes both and stops listening for preference changes.
+ * @returns removes both and stops listening for preference and mount-count changes.
  */
 export function installAurora(doc: Document): () => void {
   const style = doc.createElement('style')
@@ -155,14 +194,17 @@ export function installAurora(doc: Document): () => void {
   layer.dataset.plexarAurora = ''
   layer.setAttribute('aria-hidden', 'true')
   for (let i = 0; i < 3; i++) layer.appendChild(doc.createElement('span'))
-  layer.hidden = !isAuroraEnabled()
   doc.body.prepend(layer)
-  const onChange = (event: Event): void => {
-    if (event instanceof CustomEvent && typeof event.detail === 'boolean') layer.hidden = !event.detail
+  const updateVisibility = (): void => {
+    if (isAuroraEnabled() && heroOccupantMountCount > 0) layer.setAttribute('data-visible', '')
+    else layer.removeAttribute('data-visible')
   }
-  window.addEventListener(CHANGE_EVENT, onChange)
+  updateVisibility()
+  window.addEventListener(CHANGE_EVENT, updateVisibility)
+  window.addEventListener(HERO_MOUNT_CHANGE_EVENT, updateVisibility)
   return () => {
-    window.removeEventListener(CHANGE_EVENT, onChange)
+    window.removeEventListener(CHANGE_EVENT, updateVisibility)
+    window.removeEventListener(HERO_MOUNT_CHANGE_EVENT, updateVisibility)
     layer.remove()
     style.remove()
   }

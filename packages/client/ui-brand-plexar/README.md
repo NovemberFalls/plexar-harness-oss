@@ -11,7 +11,8 @@ kind: "package-reference"
 and name, and layers three browser-injected stylesheets over the design platform's own tokens: an
 accent palette (the `--dsw-static-deepseek-*` scale in Plexar orange), a glassmorphism sheet
 (translucent sidebar/menu/dialog/toast surfaces and a dark-theme base background), and a slow
-aurora background the viewer can switch off from Settings > Features. The package also carries a
+aurora background that shows only on the blank-session empty/loading screen, and that the viewer
+can also switch off from Settings > Features. The package also carries a
 byte-for-byte copy of the shared Plexar `--px-*` design tokens (`src/client/tokens/`) and derives
 every other brand color in this package from them.
 
@@ -58,8 +59,13 @@ rewritten; the substitution happens only in the injected text.
 
 ### Accent, glass, and aurora (`palette.ts`, `aurora.ts`, `Brand.tsx`)
 
-The `--dsw-static-deepseek-*` accent scale is derived from `var(--px-accent)` with `color-mix`
-toward white (lighter steps) or black (darker steps). The glassmorphism sheet's dark-theme surface
+The aurora layer cross-fades in over ~600ms only while the viewer's switch is on AND at least one
+blank-session hero occupant (`PlexarHeroMark` / `PlexarHeroHeadline`, which render only when a
+session has no conversation yet) is mounted, tracked by a module-scoped mount counter in
+`aurora.ts` that the hero components' own effects increment and decrement; it never shows behind
+an open conversation or terminal output. The `--dsw-static-deepseek-*` accent scale is derived
+from `var(--px-accent)` with `color-mix` toward white (lighter steps) or black (darker steps).
+The glassmorphism sheet's dark-theme surface
 fills derive from `var(--px-bg)` / `var(--px-bg-2)` / `var(--px-surface)` / `var(--px-elev)` with
 `color-mix` transparency, and its dark-theme `--dsw-alias-bg-base` maps to `var(--px-bg)`; the
 light-theme fills stay literal near-white `rgba` (the shared tokens are a dark design with no
