@@ -1,6 +1,6 @@
 # Creates or refreshes every Plexar profile under $env:USERPROFILE\.dsh\profiles.
-# Idempotent: existing profiles keep their sessions and bundles are re-linked; the patch file is
-# copied only on first install, so settings the app later saves into it survive a re-install.
+# Idempotent: existing profiles keep their sessions and bundles are re-linked. Shipped patches are
+# re-copied on every run, except plexar-web's after its first install: the Web UI saves settings there.
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..\..\..").Path
 $bundle = ("$root\packages\bundle\plexar").Replace('\', '/')
@@ -21,13 +21,15 @@ foreach ($p in $profiles.Keys) {
     # Speech to text: local SenseVoice recognizer + composer microphone button.
     Invoke-Dsh plugin --profile $p add "link:$voice" | Out-Null
   }
-  # The shipped patch is copied only when this run created the profile: creating it already writes
+  # plexar-web's patch is copied only when this run created the profile: creating it already writes
   # a default cordis.patch.yml, so the file's presence cannot mark a first install. Afterwards the
-  # app owns that file (Features `off`, permission default), and re-running must not wipe it.
-  # Changes to a shipped *.patch.yml therefore reach only new profiles.
+  # Web UI owns that file (Features `off`, permission default), and re-running must not wipe it.
+  # No app writes the other profiles' patches, so they are refreshed and pick up shipped changes
+  # such as the default model.
   $patch = "$PSScriptRoot\$p.patch.yml"
   $installedPatch = "$dir\cordis.patch.yml"
-  if ($fresh -and (Test-Path $patch)) { Copy-Item $patch $installedPatch -Force }
+  $appOwned = $p -eq 'plexar-web'
+  if (($fresh -or -not $appOwned) -and (Test-Path $patch)) { Copy-Item $patch $installedPatch -Force }
   Write-Host "profile $p ready"
 }
 # Put the `plexar-harness` terminal client on the user PATH (idempotent); new terminals pick it up.
