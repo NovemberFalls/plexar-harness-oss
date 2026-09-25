@@ -94,6 +94,8 @@
 # ---- SDK JSON-RPC surface: Plexar's own product name in the "unknown method" error. N72 ----
 - id: sdk-jsonrpc-server
   config:
+    # A row's config replaces the base row's, so sdk-app's setting is restated here.
+    maxTokensAsSuccess: !!js "process.env.DSH_MAX_TOKENS_AS_SUCCESS === undefined ? true : JSON.parse(process.env.DSH_MAX_TOKENS_AS_SUCCESS)"
     productName: Plexar Harness
 
 # ---- DeepSeek-cloud rows: off. Nothing in base injects these services. -------
