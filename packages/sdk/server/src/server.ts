@@ -60,6 +60,11 @@ function subagentParentOf(carrier: Scoped<SubagentRuntime>): Agent {
 export interface HarnessSdkJsonRpcServerOptions {
   /** Report max-token termination as an accepted result instead of an infrastructure error. */
   maxTokensAsSuccess?: boolean
+  /**
+   * Deployment name rendered in the "unknown method" JSON-RPC error (default `'DeepSeek Harness'`);
+   * unset reproduces upstream's error text byte-for-byte.
+   */
+  productName?: string
 }
 
 function successStatus(reason: string, options: HarnessSdkJsonRpcServerOptions): 'ok' | 'error' {
@@ -254,7 +259,7 @@ export class HarnessSdkJsonRpcServer {
       case 'shutdown':
         return this.shutdown()
       default:
-        throw new Error(`unknown DeepSeek Harness SDK runtime method: ${method}`)
+        throw new Error(`unknown ${this.options.productName ?? 'DeepSeek Harness'} SDK runtime method: ${method}`)
     }
   }
 

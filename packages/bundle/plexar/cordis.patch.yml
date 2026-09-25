@@ -91,6 +91,11 @@
     developerContext: false
     trustedHosts: !!js ctx.webStartup.trustedHosts
 
+# ---- SDK JSON-RPC surface: Plexar's own product name in the "unknown method" error. N72 ----
+- id: sdk-jsonrpc-server
+  config:
+    productName: Plexar Harness
+
 # ---- DeepSeek-cloud rows: off. Nothing in base injects these services. -------
 - id: llm-deepseek
   disabled: true
