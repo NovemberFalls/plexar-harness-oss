@@ -55,6 +55,32 @@ use tauri::{Manager, RunEvent, Url};
 /// Host exit code that means "restart me", per the pinned desktop-restart contract.
 const RESTART_EXIT_CODE: i32 = 75;
 
+/// Host exit code that means "I was signed out (Settings Account block `plexarAuth.signOut()`);
+/// stop respawning and show the sign-in card", per the pinned desktop-restart contract's sibling
+/// (`packages/bundle/plexar/src/auth-remote.ts`, `SIGNOUT_EXIT_CODE`).
+const SIGNOUT_EXIT_CODE: i32 = 76;
+
+/// What a Host child's exit code means to the supervisor loop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HostExitAction {
+    /// Respawn the Host with the same key and navigate the same window to its new URL.
+    Restart,
+    /// Stop respawning and show the sign-in card with "You're signed out."
+    SignedOut,
+    /// Any other exit: today's startup-failure/quiet-stop handling applies.
+    Other,
+}
+
+/// Pure decision over a Host child's exit code, isolated from process/window handling so it is
+/// unit-testable without spawning anything.
+fn host_exit_action(code: Option<i32>) -> HostExitAction {
+    match code {
+        Some(RESTART_EXIT_CODE) => HostExitAction::Restart,
+        Some(SIGNOUT_EXIT_CODE) => HostExitAction::SignedOut,
+        _ => HostExitAction::Other,
+    }
+}
+
 /// Windows Credential Manager entry that holds the user's rig key.
 const KEYRING_SERVICE: &str = "Plexar Harness";
 const KEYRING_USER: &str = "default";
@@ -339,8 +365,8 @@ fn start_host(app: &tauri::AppHandle, state: &HostState, key: String) -> Result<
                 return;
             }
 
-            if exit_status.code() == Some(RESTART_EXIT_CODE) {
-                match spawn_host_process(&key) {
+            match host_exit_action(exit_status.code()) {
+                HostExitAction::Restart => match spawn_host_process(&key) {
                     Ok(next) => {
                         *child_pid.lock().unwrap() = Some(next.id());
                         child = next;
@@ -350,7 +376,16 @@ fn start_host(app: &tauri::AppHandle, state: &HostState, key: String) -> Result<
                         status.lock().unwrap().error = Some(message);
                         return;
                     }
+                },
+                HostExitAction::SignedOut => {
+                    *status.lock().unwrap() = Status {
+                        error: None,
+                        needs_signin: Some(Some("You're signed out.".to_string())),
+                        signin_email: None,
+                    };
+                    return;
                 }
+                HostExitAction::Other => {}
             }
 
             // Any other exit code before navigation is a startup failure; after navigation the
@@ -444,4 +479,26 @@ fn main() {
                 stop_host(&app.state::<HostState>());
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_exit_action_75_is_restart() {
+        assert_eq!(host_exit_action(Some(RESTART_EXIT_CODE)), HostExitAction::Restart);
+    }
+
+    #[test]
+    fn host_exit_action_76_is_signed_out() {
+        assert_eq!(host_exit_action(Some(SIGNOUT_EXIT_CODE)), HostExitAction::SignedOut);
+    }
+
+    #[test]
+    fn host_exit_action_other_codes_are_other() {
+        assert_eq!(host_exit_action(Some(0)), HostExitAction::Other);
+        assert_eq!(host_exit_action(Some(1)), HostExitAction::Other);
+        assert_eq!(host_exit_action(None), HostExitAction::Other);
+    }
 }

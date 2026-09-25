@@ -33,6 +33,11 @@ export type ModelsLocaleKey =
   | 'group.chat' | 'group.classifiers'
   | 'servingPill' | 'notServingPill' | 'imagesTag' | 'contextTag' | 'classifierTag'
 
+/** Locale keys the Account section renders. */
+export type AccountLocaleKey =
+  | 'nav' | 'title' | 'loading' | 'signedOut' | 'devKey'
+  | 'signedInAs' | 'signOut' | 'confirmPrompt' | 'cancel'
+
 /** Locale keys the Credits section renders. */
 export type CreditsLocaleKey =
   | 'nav' | 'title' | 'thanksIntro' | 'thanksLink' | 'partsHeading'
@@ -178,6 +183,32 @@ export const modelsZh: Record<ModelsLocaleKey, string> = {
   imagesTag: '支持图片',
   contextTag: '{n}K 上下文',
   classifierTag: '分类模型',
+}
+
+/** English Account copy. */
+export const accountEn: Record<AccountLocaleKey, string> = {
+  nav: 'Account',
+  title: 'Account',
+  loading: 'Loading account…',
+  signedOut: "You're signed out.",
+  devKey: 'Signed in with a developer key',
+  signedInAs: 'Signed in as {email}',
+  signOut: 'Sign out',
+  confirmPrompt: 'Sign out of Plexar on this computer?',
+  cancel: 'Cancel',
+}
+
+/** Simplified Chinese Account copy. */
+export const accountZh: Record<AccountLocaleKey, string> = {
+  nav: '账户',
+  title: '账户',
+  loading: '正在加载账户…',
+  signedOut: '你已退出登录。',
+  devKey: '已使用开发者密钥登录',
+  signedInAs: '当前登录：{email}',
+  signOut: '退出登录',
+  confirmPrompt: '要在本机退出 Plexar 登录吗？',
+  cancel: '取消',
 }
 
 /** English Credits copy. */

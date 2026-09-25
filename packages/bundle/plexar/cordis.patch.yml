@@ -78,6 +78,19 @@
         ? ' This is Windows with Git Bash: use the bash tool for shell work (POSIX syntax; paths like /c/Code/x or C:/Code/x) and the pwsh tool only for Windows-specific tasks such as the registry, services, or PowerShell modules.'
         : '')
 
+# ---- web surface: Plexar's own product name, no developer-checkout guidance -
+# The base row names DeepSeek Harness and, in the Web-surface section, describes
+# the pnpm run dev:web HMR watcher and the apps/web Vite entry — text meant for
+# a harness developer running this checkout, not a Plexar user. N68.
+- id: web-runtime
+  config:
+    openBrowser: !!js ctx.webStartup.openBrowser
+    printUrl: true
+    surfaceContext: true
+    productName: Plexar Harness
+    developerContext: false
+    trustedHosts: !!js ctx.webStartup.trustedHosts
+
 # ---- DeepSeek-cloud rows: off. Nothing in base injects these services. -------
 - id: llm-deepseek
   disabled: true
@@ -251,6 +264,11 @@
       name: '@plexar/dsh-plexar/update'
       config:
         checkIntervalMs: 3600000
+
+# ---- auth service: exposes plexarAuth over Remote for the Settings Account block. N67. ----
+- insert:
+    - id: plexar-auth
+      name: '@plexar/dsh-plexar/auth-remote'
 
 # ---- models service: exposes plexarModels over Remote for the Models settings page. Reads the
 # launcher's PLEXAR_HARNESS_ALL_MODELS snapshot; harmless (unavailable, empty lists) when unset,

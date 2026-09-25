@@ -21,10 +21,12 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { BundleInfo, PluginInfo, SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
-import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import plexarUpdateRemote from '@plexar/dsh-plexar/remote'
 import type { UpdateStatus } from '@plexar/dsh-plexar/update'
 import type { PlexarModelsView } from '@plexar/dsh-plexar/models'
+import type { AuthStatus } from '@plexar/dsh-plexar/auth-remote'
+import { AccountSection } from './AccountSection.tsx'
+import type { AccountSectionInjected, AccountState } from './AccountSection.tsx'
 import { FeaturesSection } from './FeaturesSection.tsx'
 import type { FeaturesSectionInjected, FeatureGroupRows, FeatureRow, FeaturesState } from './FeaturesSection.tsx'
 import { CreditsSection } from './CreditsSection.tsx'
@@ -36,11 +38,12 @@ import { FEATURE_GROUPS } from './catalog.ts'
 // Type-only: the ctx.plexarAurora Context merge (provided by the Plexar brand plugin, when loaded).
 import type {} from '@plexar/dsh-client-ui-brand/client'
 import type { FeatureSpec } from './catalog.ts'
-import { featuresEn, featuresZh, creditsEn, creditsZh, modelsEn, modelsZh, updateEn, updateZh } from './locales.ts'
+import { featuresEn, featuresZh, creditsEn, creditsZh, modelsEn, modelsZh, updateEn, updateZh, accountEn, accountZh } from './locales.ts'
 import type { FeaturesLocaleKey } from './locales.ts'
 
 export type { FeatureGroupRows, FeatureRow, FeaturesSectionInjected, FeaturesState } from './FeaturesSection.tsx'
 export type { ModelsSectionInjected, ModelsState, ModelRow as ModelsModelRow } from './ModelsSection.tsx'
+export type { AccountSectionInjected, AccountState, AccountSource } from './AccountSection.tsx'
 export type { UpdateNoticeInjected, UpdateNoticeState } from './UpdateNotice.tsx'
 export { FEATURE_GROUPS } from './catalog.ts'
 export type { FeatureGroup, FeatureSpec } from './catalog.ts'
@@ -53,6 +56,8 @@ const CREDITS_NS = 'settings.plexar.credits'
 const MODELS_NS = 'settings.plexar.models'
 /** Dictionary namespace for the sidebar update notice. */
 const UPDATE_NS = 'settings.plexar.update'
+/** Dictionary namespace for the Account section. */
+const ACCOUNT_NS = 'settings.plexar.account'
 /** Poll interval for the sidebar update notice, in milliseconds. */
 const UPDATE_POLL_MS = 60000
 
@@ -321,19 +326,70 @@ class ModelsController {
   }
 }
 
+/** Project a Host {@link AuthStatus} into the section's render state. */
+function projectAuthStatus(status: AuthStatus): AccountState {
+  return { status: 'ready', signedIn: status.signedIn, source: status.source, ...status.email === undefined ? {} : { email: status.email } }
+}
+
+/**
+ * Reads the Host `plexarAuth` Remote once on first render and drives the Settings Account block;
+ * `signOut` re-reads status after a successful call so a desktop app that stays alive (not
+ * running under `PLEXAR_DESKTOP=1`) reflects the signed-out state immediately.
+ */
+class AccountController {
+  private read: AccountState = { status: 'loading' }
+  private loaded = false
+  private listeners = new Set<() => void>()
+
+  constructor(private readonly ctx: ClientContext) {}
+
+  /** Build the face the Account section slot entry injects. */
+  inject(): AccountSectionInjected {
+    return {
+      hooks: {
+        account: {
+          getSnapshot: () => this.read,
+          subscribe: (listener) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } },
+        },
+      },
+      ensure: () => { if (!this.loaded) { this.loaded = true; void this.load() } },
+      signOut: () => this.signOut(),
+    }
+  }
+
+  private notify(): void {
+    for (const listener of this.listeners) listener()
+  }
+
+  private async load(): Promise<void> {
+    const result = await this.ctx.remote.plexarAuth.status()
+    this.read = result.ok ? projectAuthStatus(result.value) : { status: 'unavailable' }
+    this.notify()
+  }
+
+  private async signOut(): Promise<{ readonly ok: boolean }> {
+    const result = await this.ctx.remote.plexarAuth.signOut()
+    if (!result.ok) return { ok: false }
+    if (!result.value.ok) return { ok: false }
+    await this.load()
+    return { ok: true }
+  }
+}
+
 /**
  * Register the sidebar update notice and the Models section. Split out
  * because both mount the package's Remote contribution ({@link plexarUpdateRemote},
- * which carries every `TypertRemoteService` this package declares, `plexarUpdate`
- * and `plexarModels` alike) and need `remote.plexarUpdate` / `remote.plexarModels`
- * ready before they register, unlike the Features and Credits sections above,
- * whose Remote namespaces this package already statically injects.
+ * which carries every `TypertRemoteService` this package declares, `plexarUpdate`,
+ * `plexarModels`, and `plexarAuth` alike) and need `remote.plexarUpdate` /
+ * `remote.plexarModels` / `remote.plexarAuth` ready before they register, unlike the
+ * Features and Credits sections above, whose Remote namespaces this package already
+ * statically injects.
  * @param ctx - the browser plugin context.
  * @returns disposer joining UI and Remote withdrawal.
  */
 async function registerRemoteSections(ctx: ClientContext): Promise<() => Promise<void>> {
-  const disposeRemote = await ctx.remote.$mount(plexarUpdateRemote as TypertRemoteContribution)
-  const ui = ctx.inject(['remote.plexarUpdate', 'remote.plexarModels', 'slots', 'locale'], (child) => {
+  const disposeRemote = await ctx.remote.$mount(plexarUpdateRemote)
+  const ui = ctx.inject(['remote.plexarUpdate', 'remote.plexarModels', 'remote.plexarAuth', 'slots', 'locale'], (child) => {
     child.effect(() => child.locale.register(UPDATE_NS, { en: updateEn, zh: updateZh }), 'ui-settings-plexar: update dictionaries')
     const updateController = new UpdateController(child)
     child.effect(() => updateController.start(), 'ui-settings-plexar: update poll')
@@ -343,6 +399,18 @@ async function registerRemoteSections(ctx: ClientContext): Promise<() => Promise
       locale: UPDATE_NS,
       inject: () => updateController.inject(),
     }, UpdateNotice))
+
+    child.effect(() => child.locale.register(ACCOUNT_NS, { en: accountEn, zh: accountZh }), 'ui-settings-plexar: account dictionaries')
+    const tAccount = child.locale.bind(ACCOUNT_NS)
+    const accountController = new AccountController(child)
+    child.slots.inject('settings.section', () => child.slots.register({
+      name: 'settings.section',
+      id: 'plexar-account',
+      order: 10,
+      label: () => tAccount('nav'),
+      locale: ACCOUNT_NS,
+      inject: () => accountController.inject(),
+    }, AccountSection))
 
     child.effect(() => child.locale.register(MODELS_NS, { en: modelsEn, zh: modelsZh }), 'ui-settings-plexar: models dictionaries')
     const tModels = child.locale.bind(MODELS_NS)

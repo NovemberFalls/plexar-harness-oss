@@ -8,7 +8,10 @@ import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { apply, inject } from '../src/client/index.ts'
-import type { FeaturesSectionInjected, ModelsSectionInjected } from '../src/client/index.ts'
+import type { FeaturesSectionInjected, ModelsSectionInjected, AccountSectionInjected } from '../src/client/index.ts'
+
+/** The plexarAuth.status() value, as the Host sends it. */
+type AuthStatus = { signedIn: boolean; source: 'keychain' | 'env' | 'none'; email?: string }
 
 function ok<T>(value: T) {
   return { ok: true as const, value }
@@ -71,20 +74,26 @@ async function benchSlots(bundles: readonly BundleInfo[] = [PLEXAR_BUNDLE, VOICE
       classifiers: [{ id: 'guard-1', name: 'Guard', serving: true, contextWindow: null, input: null }],
     }))),
   }
+  const plexarAuth = {
+    status: vi.fn(() => Promise.resolve(ok<AuthStatus>({ signedIn: true, source: 'keychain', email: 'person@example.com' }))),
+    signOut: vi.fn(() => Promise.resolve(ok({ ok: true as const }))),
+  }
   const remote = new TestRemote(ctx, {
     pluginInventory: inventory,
     pluginManager: { listBundles, setBundleEnabled, listPlugins, setPluginEnabled },
     settings: { describe, update },
     plexarUpdate,
     plexarModels,
+    plexarAuth,
   })
-  // The update notice's and the Models section's own Remote contribution is generator output
-  // this bench does not build; TestRemote's $mount deliberately rejects for that ("needs the real
-  // Client Remote service"), so this spec scripts a no-op mount instead, matching `remote.plexarUpdate`
-  // and `remote.plexarModels` above being provided directly.
+  // The update notice's, the Models section's, and the Account section's own Remote contribution
+  // is generator output this bench does not build; TestRemote's $mount deliberately rejects for
+  // that ("needs the real Client Remote service"), so this spec scripts a no-op mount instead,
+  // matching `remote.plexarUpdate` / `remote.plexarModels` / `remote.plexarAuth` above being
+  // provided directly.
   remote.$mount = () => Promise.resolve(() => Promise.resolve())
   ctx.provide('plexarAurora', { isEnabled: () => true, setEnabled: vi.fn() })
-  return { ctx, slots, listBundles, setBundleEnabled, setPluginEnabled, update, inventory, plexarUpdate, plexarModels }
+  return { ctx, slots, listBundles, setBundleEnabled, setPluginEnabled, update, inventory, plexarUpdate, plexarModels, plexarAuth }
 }
 
 /** The Settings shell's section slot and the sidebar footer action slot, as their owners declare them. */
@@ -127,6 +136,16 @@ function isFeaturesFace(raw: Record<string, unknown>): raw is Record<string, unk
   return typeof raw.ensure === 'function' && typeof raw.hooks === 'object' && raw.hooks !== null
 }
 
+/** Narrow the registered inject face to the Account section's shape. */
+function accountFace(raw: Record<string, unknown>): AccountSectionInjected {
+  if (!isAccountFace(raw)) throw new Error('account section inject face is missing hooks or ensure')
+  return raw
+}
+
+function isAccountFace(raw: Record<string, unknown>): raw is Record<string, unknown> & AccountSectionInjected {
+  return typeof raw.ensure === 'function' && typeof raw.hooks === 'object' && raw.hooks !== null && typeof raw.signOut === 'function'
+}
+
 describe('ui-settings-plexar apply', () => {
   it('declares the services it uses', () => {
     expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.pluginManager', 'remote.pluginInventory', 'remote.settings'])
@@ -139,15 +158,51 @@ describe('ui-settings-plexar apply', () => {
     await ctx.plugin({ inject: [...inject], apply }).await()
 
     const entries = slots.entries('settings.section')
-    expect(entries).toHaveLength(3)
+    expect(entries).toHaveLength(4)
     const ids = entries.map(entry => entry.options.id)
-    expect(ids).toEqual(expect.arrayContaining(['plexar-features', 'plexar-models', 'plexar-credits']))
+    expect(ids).toEqual(expect.arrayContaining(['plexar-account', 'plexar-features', 'plexar-models', 'plexar-credits']))
+    const account = entries.find(entry => entry.options.id === 'plexar-account')!
+    expect(resolveSlotLabel(account.options.label)).toBe('Account')
     const features = entries.find(entry => entry.options.id === 'plexar-features')!
     expect(resolveSlotLabel(features.options.label)).toBe('Features')
     const models = entries.find(entry => entry.options.id === 'plexar-models')!
     expect(resolveSlotLabel(models.options.label)).toBe('Plexar models')
     const credits = entries.find(entry => entry.options.id === 'plexar-credits')!
     expect(resolveSlotLabel(credits.options.label)).toBe('Credits')
+  })
+
+  it('reads the plexarAuth status into the Account section on first render', async () => {
+    const { ctx, slots, plexarAuth } = await benchSlots()
+    declareRoot(slots)
+    await ctx.plugin({ inject: [...inject], apply }).await()
+
+    const entries = slots.entries('settings.section')
+    const account = entries.find(entry => entry.options.id === 'plexar-account')!
+    const face = accountFace(account.inject!())
+    face.ensure()
+    await vi.waitFor(() => { expect(face.hooks.account.getSnapshot().status).toBe('ready') })
+    expect(plexarAuth.status).toHaveBeenCalledTimes(1)
+    const state = face.hooks.account.getSnapshot()
+    if (state.status !== 'ready') throw new Error('expected ready')
+    expect(state).toMatchObject({ signedIn: true, source: 'keychain', email: 'person@example.com' })
+  })
+
+  it('signs out through the Account section face and re-reads status', async () => {
+    const { ctx, slots, plexarAuth } = await benchSlots()
+    declareRoot(slots)
+    await ctx.plugin({ inject: [...inject], apply }).await()
+
+    const entries = slots.entries('settings.section')
+    const account = entries.find(entry => entry.options.id === 'plexar-account')!
+    const face = accountFace(account.inject!())
+    face.ensure()
+    await vi.waitFor(() => { expect(face.hooks.account.getSnapshot().status).toBe('ready') })
+
+    plexarAuth.status.mockReturnValueOnce(Promise.resolve(ok<AuthStatus>({ signedIn: false, source: 'none' })))
+    const result = await face.signOut()
+    expect(result).toEqual({ ok: true })
+    expect(plexarAuth.signOut).toHaveBeenCalledTimes(1)
+    expect(plexarAuth.status).toHaveBeenCalledTimes(2)
   })
 
   it('shows catalog features present in the profile, grouped', async () => {
@@ -228,12 +283,12 @@ describe('ui-settings-plexar apply', () => {
     expect(state.classifiers.map(row => row.id)).toEqual(['guard-1'])
   })
 
-  it('collapses all three sections on teardown', async () => {
+  it('collapses all four sections on teardown', async () => {
     const { ctx, slots } = await benchSlots()
     declareRoot(slots)
     const fiber = ctx.plugin({ inject: [...inject], apply })
     await fiber.await()
-    expect(slots.entries('settings.section')).toHaveLength(3)
+    expect(slots.entries('settings.section')).toHaveLength(4)
 
     await fiber.dispose()
 
