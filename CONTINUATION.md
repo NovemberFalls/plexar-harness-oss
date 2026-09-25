@@ -32,7 +32,7 @@ mount. Measured faster than Claude Code and Codex on the same tasks: local rig, 
 1. **Compose, don't carve.** New behavior is a plugin or a patch row. Upstream edits are listed below and kept to one line each.
 2. **Studio talks ACP** to the `plexar-acp` profile over stdio (contract v2). The SDK JSON-RPC surface (v1) was dropped: it cannot list, resume, cancel or close sessions.
 3. **Skills are in-house**, in `packages/bundle/plexar/skills/`. `~/.claude` skills are deliberately not loaded.
-4. **The harness owns every tool that touches no host** (superseded 2026-09-24 by chat-DEC-397 in plexar-coord/Plexar-Watch.md; this reverses the earlier "plexar-chat owns document code"). `chat/office` and Chat's file tools (`read_file`, `find_in_file`, `query_sheet`, `convert_document`) move here and are served as one MCP server that Chat and the harness both use. A shared tool receives only bytes/text and arguments, never a user identity (no sub, bucket, R2 key or conversation id). It keeps the `available`/`reason`/`action` result envelope. Agent loops, personas and prompts stay per product.
+4. **The harness owns every tool that touches no host** (superseded 2026-09-24 by chat-DEC-397 in plexar-coord/Plexar-Watch.md; this reverses the earlier "plexar-chat owns document code"). `chat/office` and Chat's file tools (`read_file`, `find_in_file`, `query_sheet`, `convert_document`) move here and are served as one MCP server that Chat and the harness both use. A shared tool receives only bytes/text and arguments, never a user identity (no sub, bucket, R2 key or conversation id). Results carry Chat's ToolResult fields verbatim (`ok`, `content`, `detail`, `extra`), so Chat's wording reaches the model unchanged. Agent loops, personas and prompts stay per product.
 5. **Single-tenant.** The harness runs shell and writes files on its host; it is never exposed to strangers.
 6. **One rig key per consumer**, so usage attribution stays honest.
 
@@ -105,6 +105,7 @@ mount. Measured faster than Claude Code and Codex on the same tasks: local rig, 
 - `tsconfig.host.json`: one reference to `packages/bundle/plexar`.
 - `tsconfig.client.json`: one reference to `packages/client/ui-brand-plexar`.
 - `pnpm-lock.yaml`: regenerated for the two workspace packages.
+- `packages/llm/llm-pi-ai/src/adapter.ts` (+ README, one test): the provider-level `reasoning` default is not sent to a model with no reasoning levels (Gemma on the rig route failed every turn with UNSUPPORTED_REASONING_EFFORT). Candidate for an upstream PR.
 - `packages/acp/acp/src/session.ts` (+ optional `dsh-commands` peer in its `package.json`, `tsconfig.json`, and a type import in `src/index.ts`): `runCommand` routes one-line `/command` prompts to the harness command registry, so `/permission`, `/compact` and `/goal` work over ACP. Candidate for an upstream PR.
 
 ## Gotchas
