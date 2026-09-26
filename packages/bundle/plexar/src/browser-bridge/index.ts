@@ -54,13 +54,13 @@ export interface Config {
   toolCallTimeoutMs?: number
 }
 
-export const Config: z<Config> = z.object({
+export const Config: z<Partial<Config>, Config> = z.object({
   connectTimeoutMs: z.natural().min(1).default(20000),
   extensionId: z.string().pattern(/^[a-p]{32}$/u).default(PLEXAR_BRIDGE_EXTENSION_ID),
   headless: z.boolean().default(false),
   chromePath: z.string().pattern(/\S/u),
   toolCallTimeoutMs: z.natural().min(1),
-}) as z<Config>
+}) as z<Partial<Config>, Config>
 
 /** The relay operations `chooseBrowser` uses. */
 export interface BridgeRelay {
