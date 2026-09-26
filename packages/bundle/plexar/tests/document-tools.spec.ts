@@ -121,7 +121,7 @@ describe('plexar-document-tools MCP row', () => {
       arguments: { source: 'a.txt', start: 0, path: 'a.txt' },
     })
     expect(readReply.result.isError).toBe(false)
-    expect(readReply.result.content[0].text).toContain('alpha beta')
+    expect(readReply.result.content[0]?.text).toContain('alpha beta')
   }, 30_000)
 
   it('refuses a path outside the workspace root', async () => {
