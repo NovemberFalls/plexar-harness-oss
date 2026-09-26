@@ -86,6 +86,12 @@ workspace; anything outside it is refused) instead of inline bytes. `PLEXAR_PYTH
 interpreter; `failOnStartupError: false` means a machine without a usable Python 3.12+ still starts
 Harness, just without these six tools. See [python/tools/README.md](../../../python/tools/README.md).
 
+Known limitations:
+
+- **No Features switch.** Settings > Features turns plugins off by package, and every stdio MCP server in the bundle is the same package (`@deepseek-ai/dsh-mcp-client`), so a switch for these tools would also turn off every other MCP server. To turn off only the document tools, add `- id: plexar-document-tools` with `disabled: true` to the profile's `cordis.patch.yml`. A per-row switch needs the Features catalog to toggle by row id.
+- **Python is required.** Until the Windows installer bundles its own Python, the tools need Python 3.12+ on PATH or at `PLEXAR_PYTHON`.
+- **One folder per host.** The allowed folder (`PLEXAR_TOOLS_ROOT`) is the host process's working folder when it starts. The CLI starts one host per folder, so this matches the session. In the Web UI and desktop app, one host serves every session, so sessions opened in other folders still resolve paths against the host's starting folder.
+
 ## Effort
 
 Qwen declares `off` and `high`, sent as vLLM's `enable_thinking` via `thinkingFormat: qwen-chat-template`.
