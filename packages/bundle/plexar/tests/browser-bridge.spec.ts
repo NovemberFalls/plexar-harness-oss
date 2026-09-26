@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
-import { chooseBrowser, Config, PLEXAR_BRIDGE_EXTENSION_ID, useMyChromeOn } from '../src/browser-bridge/index.ts'
+import { chooseBrowser, Config, PLEXAR_BRIDGE_EXTENSION_ID, PLEXAR_BRIDGE_STORE_EXTENSION_ID, useMyChromeOn } from '../src/browser-bridge/index.ts'
 import { extensionInstalled, userDataDirs } from '../src/browser-bridge/chrome.ts'
 import { CdpRelayServer } from '../src/browser-bridge/relay.ts'
 
@@ -31,8 +31,8 @@ function connect(url: string, origin?: string): Promise<{ accepted: boolean; ws:
 }
 
 /** A fake extension that connects and completes the protocol v2 handshake with no tabs. */
-async function fakeExtension(url: string): Promise<WebSocket> {
-  const { accepted, ws } = await connect(url, EXTENSION_ORIGIN)
+async function fakeExtension(url: string, origin: string = EXTENSION_ORIGIN): Promise<WebSocket> {
+  const { accepted, ws } = await connect(url, origin)
   expect(accepted).toBe(true)
   ws.send(JSON.stringify({ method: 'extension.initialized', params: [] }))
   return ws
@@ -95,8 +95,9 @@ describe('extensionInstalled', () => {
 
 describe('Config', () => {
   it('defaults the extension id and rejects a malformed one', () => {
-    expect(Config({}).extensionId).toBe(PLEXAR_BRIDGE_EXTENSION_ID)
-    expect(() => Config({ extensionId: 'not-an-id' })).toThrow()
+    expect(Config({}).extensionIds).toEqual([PLEXAR_BRIDGE_STORE_EXTENSION_ID, PLEXAR_BRIDGE_EXTENSION_ID])
+    expect(() => Config({ extensionIds: ['not-an-id'] })).toThrow()
+    expect(() => Config({ extensionIds: [] })).toThrow()
   })
 })
 
@@ -166,7 +167,7 @@ describe('chooseBrowser', () => {
     let server!: CdpRelayServer
     const choice = await chooseBrowser({
       useMyChrome: true,
-      extensionInstalled: () => true,
+      installedExtensionId: () => PLEXAR_BRIDGE_EXTENSION_ID,
       timeoutMs: 5000,
       signal: new AbortController().signal,
       createRelay: () => {
@@ -177,11 +178,28 @@ describe('chooseBrowser', () => {
     expect(choice).toMatchObject({ mode: 'attach', endpoint: server.cdpEndpoint() })
   })
 
+  it('opens the relay for the installed extension id it was given', async () => {
+    let createdFor: string | undefined
+    const choice = await chooseBrowser({
+      useMyChrome: true,
+      installedExtensionId: () => PLEXAR_BRIDGE_STORE_EXTENSION_ID,
+      timeoutMs: 5000,
+      signal: new AbortController().signal,
+      createRelay: (id) => {
+        createdFor = id
+        return relay(async (url) => { void fakeExtension(new URL(url).searchParams.get('mcpRelayUrl')!, `chrome-extension://${id}`) }, id)
+      },
+    })
+    expect(createdFor).toBe(PLEXAR_BRIDGE_STORE_EXTENSION_ID)
+    expect(choice.mode).toBe('attach')
+    if (choice.mode === 'attach') choice.close()
+  })
+
   it('falls back to launch when the extension never connects', async () => {
     let server!: CdpRelayServer
     const choice = await chooseBrowser({
       useMyChrome: true,
-      extensionInstalled: () => true,
+      installedExtensionId: () => PLEXAR_BRIDGE_EXTENSION_ID,
       timeoutMs: 50,
       signal: new AbortController().signal,
       createRelay: () => (server = relay()),
@@ -193,7 +211,7 @@ describe('chooseBrowser', () => {
   it('falls back to launch when no browser can be opened', async () => {
     const choice = await chooseBrowser({
       useMyChrome: true,
-      extensionInstalled: () => true,
+      installedExtensionId: () => PLEXAR_BRIDGE_EXTENSION_ID,
       timeoutMs: 5000,
       signal: new AbortController().signal,
       createRelay: () => relay(() => Promise.reject(new Error('no Chrome or Edge installation found'))),
@@ -207,7 +225,7 @@ describe('chooseBrowser', () => {
     let created = false
     const choice = await chooseBrowser({
       useMyChrome: off,
-      extensionInstalled: () => true,
+      installedExtensionId: () => PLEXAR_BRIDGE_EXTENSION_ID,
       timeoutMs: 5000,
       signal: new AbortController().signal,
       createRelay: () => { created = true; return relay() },
@@ -221,7 +239,7 @@ describe('chooseBrowser', () => {
     const started = Date.now()
     const choice = await chooseBrowser({
       useMyChrome: true,
-      extensionInstalled: () => false,
+      installedExtensionId: () => undefined,
       timeoutMs: 20000,
       signal: new AbortController().signal,
       createRelay: () => relay(async (url) => { spawned.push(url) }),

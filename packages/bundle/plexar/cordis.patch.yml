@@ -173,7 +173,8 @@
       name: '@plexar/dsh-plexar/browser-bridge'
       config:
         connectTimeoutMs: 60000
-        extensionId: cnfgenfphpnhddlefhminclbbjdgkbbd
+        # The store build first, then a load-unpacked development build.
+        extensionIds: [gnjeciecdiicngbfdancnklpnnmcekll, cnfgenfphpnhddlefhminclbbjdgkbbd]
         headless: !!js process.env.PLEXAR_BROWSER_HEADLESS === '1'
 
 # ---- no OS sandbox: shell commands run unconfined and ask first ----------------

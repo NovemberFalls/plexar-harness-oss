@@ -31,7 +31,10 @@ export const USE_MY_CHROME_FEATURE = 'useMyChrome'
 /** Settings namespace holding the Features `off` list. */
 const FEATURE_TOGGLES_NS = 'plexar-feature-toggles'
 
-/** Chrome Web Store id of the Plexar Browser Bridge extension, pinned by its manifest key. */
+/** Id the Chrome Web Store assigned to the published Plexar Browser Bridge. */
+export const PLEXAR_BRIDGE_STORE_EXTENSION_ID = 'gnjeciecdiicngbfdancnklpnnmcekll'
+
+/** Id of a load-unpacked development build, pinned by the manifest key in apps/plexar-browser-extension. */
 export const PLEXAR_BRIDGE_EXTENSION_ID = 'cnfgenfphpnhddlefhminclbbjdgkbbd'
 
 /** The line shown to the person when the extension did not connect. */
@@ -44,8 +47,11 @@ const CLIENT_NAME = 'Plexar Harness'
 export interface Config {
   /** Milliseconds to wait for the extension before launching the agent's own browser. */
   connectTimeoutMs: number
-  /** Id of the Plexar Browser Bridge extension: its connect page, its allowed /extension origin, and the install check. */
-  extensionId: string
+  /**
+   * Plexar Browser Bridge ids in preference order; the first one installed in any Chrome or Edge profile
+   * supplies the connect page and the only origin allowed on /extension.
+   */
+  extensionIds: string[]
   /** Whether the fallback browser runs without a visible window. */
   headless: boolean
   /** The person's Chrome or Edge executable; omission searches the standard install locations. */
@@ -56,7 +62,8 @@ export interface Config {
 
 export const Config: z<Partial<Config>, Config> = z.object({
   connectTimeoutMs: z.natural().min(1).default(20000),
-  extensionId: z.string().pattern(/^[a-p]{32}$/u).default(PLEXAR_BRIDGE_EXTENSION_ID),
+  extensionIds: z.array(z.string().pattern(/^[a-p]{32}$/u)).min(1)
+    .default([PLEXAR_BRIDGE_STORE_EXTENSION_ID, PLEXAR_BRIDGE_EXTENSION_ID]),
   headless: z.boolean().default(false),
   chromePath: z.string().pattern(/\S/u),
   toolCallTimeoutMs: z.natural().min(1),
@@ -78,22 +85,24 @@ export type BrowserChoice =
 /**
  * Decide one Session's browser: the person's own through a connected relay, or a launched one.
  * @param options.useMyChrome - whether the `useMyChrome` feature is on.
- * @param options.extensionInstalled - whether the extension is installed; consulted only while the feature is on.
- * @param options.createRelay - creates an unstarted relay; not called when the feature is off or the extension is not installed.
+ * @param options.installedExtensionId - the id of the installed extension, or undefined; consulted only while the feature is on.
+ * @param options.createRelay - creates an unstarted relay for an installed extension id; not called when the
+ *   feature is off or none is installed.
  * @param options.timeoutMs - how long to wait for the extension.
  * @param options.signal - aborts the wait; the relay is stopped and the abort reason rethrown.
  * @returns an attachment owning the running relay, or launch with whether the extension was missed.
  */
 export async function chooseBrowser(options: {
   useMyChrome: boolean
-  extensionInstalled: () => boolean
-  createRelay: () => BridgeRelay
+  installedExtensionId: () => string | undefined
+  createRelay: (extensionId: string) => BridgeRelay
   timeoutMs: number
   signal: AbortSignal
 }): Promise<BrowserChoice> {
   if (!options.useMyChrome) return { mode: 'launch', extensionMissing: false }
-  if (!options.extensionInstalled()) return { mode: 'launch', extensionMissing: true }
-  const relay = options.createRelay()
+  const extensionId = options.installedExtensionId()
+  if (extensionId === undefined) return { mode: 'launch', extensionMissing: true }
+  const relay = options.createRelay(extensionId)
   let connected = false
   try {
     await relay.start()
@@ -129,9 +138,9 @@ export function apply(ctx: Context, config: Config): void {
       useMyChrome: useMyChromeOn(ctx.get('settings')?.describe()),
       timeoutMs: config.connectTimeoutMs,
       signal,
-      extensionInstalled: () => extensionInstalled(config.extensionId),
-      createRelay: () => new CdpRelayServer({
-        extensionId: config.extensionId,
+      installedExtensionId: () => config.extensionIds.find(id => extensionInstalled(id)),
+      createRelay: extensionId => new CdpRelayServer({
+        extensionId,
         openConnectPage: async (url) => {
           const chrome = config.chromePath ?? findChrome()
           if (chrome === undefined) throw new Error('no Chrome or Edge installation found')
