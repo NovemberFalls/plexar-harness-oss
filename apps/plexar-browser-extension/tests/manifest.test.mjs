@@ -44,3 +44,15 @@ test('the manifest key derives the pinned extension id', async () => {
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
   assert.equal(extensionIdFromKey(manifest.key), PINNED_EXTENSION_ID);
 });
+
+// The relay opens chrome-extension://<id>/connect.html and the service worker opens status.html,
+// so both pages must sit at the extension root with their scripts and styles resolvable from there.
+test('dist pages sit at the extension root with resolvable assets', async () => {
+  const { access } = await import('node:fs/promises');
+  for (const name of ['connect', 'status']) {
+    const html = await readFile(resolve(here, `../dist/${name}.html`), 'utf8');
+    const refs = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map(m => m[1]);
+    assert.ok(refs.includes(`lib/ui/${name}.bundle.js`), `${name}.html loads its bundle`);
+    for (const ref of refs) await access(resolve(here, '../dist', ref));
+  }
+});

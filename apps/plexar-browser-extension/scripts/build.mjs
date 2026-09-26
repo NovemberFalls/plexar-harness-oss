@@ -64,12 +64,16 @@ async function main() {
 // (`[name].bundle.js`) in place of the .tsx source.
 async function rewriteHtml(name) {
   const srcPath = resolve(root, 'src/ui', `${name}.html`);
-  const destPath = resolve(dist, 'lib/ui', `${name}.html`);
+  // Pages sit at the extension root, as upstream's Vite build (root: src/ui) emits them: the relay
+  // opens chrome-extension://<id>/connect.html and the service worker opens /status.html.
+  const destPath = resolve(dist, `${name}.html`);
   let html = await readFile(srcPath, 'utf8');
   html = html
-      .replace(`src="${name}.tsx" type="module"`, `src="${name}.bundle.js" type="module"`)
-      .replace(`type="module" src="${name}.tsx"`, `type="module" src="${name}.bundle.js"`)
-      .replace('</head>', `  <link rel="stylesheet" href="${name}.bundle.css">\n</head>`);
+      .replace(`src="${name}.tsx" type="module"`, `src="lib/ui/${name}.bundle.js" type="module"`)
+      .replace(`type="module" src="${name}.tsx"`, `type="module" src="lib/ui/${name}.bundle.js"`)
+      .replaceAll('href="../../icons/', 'href="icons/')
+      .replace(/href="([a-zA-Z]+\.css)"/g, 'href="lib/ui/$1"')
+      .replace('</head>', `  <link rel="stylesheet" href="lib/ui/${name}.bundle.css">\n</head>`);
   await mkdir(dirname(destPath), { recursive: true });
   await writeFile(destPath, html, 'utf8');
 }
