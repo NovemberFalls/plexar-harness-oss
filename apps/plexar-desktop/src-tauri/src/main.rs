@@ -142,10 +142,51 @@ struct HostState {
     pending_code_signin: Arc<Mutex<Option<String>>>,
 }
 
+/// Layout staged by `scripts/plexar-release/stage-windows-bundle.mjs` into the Tauri bundle's
+/// resource directory (`apps/plexar-desktop/INSTALLER.md`): a built harness tree at
+/// `plexar-runtime/harness` and a pinned Node at `plexar-runtime/node/node.exe`, resolved through
+/// `resource_dir` rather than hardcoded so tests can pass an arbitrary base.
+const STAGED_HARNESS_DIR: &str = "plexar-runtime/harness";
+const STAGED_NODE_EXE: &str = "plexar-runtime/node/node.exe";
+
+/// Resolves the harness root: `PLEXAR_HARNESS_ROOT` env (developer/test override), else the staged
+/// runtime under `resource_dir` when present (installed case), else the checkout this binary was
+/// built from (source-launch/dev case, unchanged from before N91).
+fn harness_root_with(resource_dir: Option<&std::path::Path>) -> PathBuf {
+    if let Some(root) = std::env::var_os("PLEXAR_HARNESS_ROOT") {
+        return PathBuf::from(root);
+    }
+    if let Some(resource_dir) = resource_dir {
+        let staged = resource_dir.join(STAGED_HARNESS_DIR);
+        if staged.is_dir() {
+            return staged;
+        }
+    }
+    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."))
+}
+
+/// Set once from `main()`'s `app.path().resource_dir()` before `start_at_launch` runs. `None` in
+/// unit tests and in the (unreachable at runtime) case Tauri fails to resolve a resource directory.
+static RESOURCE_DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+
+fn resource_dir() -> Option<PathBuf> {
+    RESOURCE_DIR.get().cloned().flatten()
+}
+
 fn harness_root() -> PathBuf {
-    std::env::var_os("PLEXAR_HARNESS_ROOT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../..")))
+    harness_root_with(resource_dir().as_deref())
+}
+
+/// Resolves the `node` executable: the staged Node under `resource_dir` when present (installed
+/// case), else `"node"` off `PATH` (dev case, unchanged from before N91).
+fn node_command_with(resource_dir: Option<&std::path::Path>) -> PathBuf {
+    if let Some(resource_dir) = resource_dir {
+        let staged = resource_dir.join(STAGED_NODE_EXE);
+        if staged.is_file() {
+            return staged;
+        }
+    }
+    PathBuf::from("node")
 }
 
 /// The loading page polls this until the window navigates away, an error appears, or the
@@ -331,7 +372,7 @@ fn sign_out(state: tauri::State<HostState>) {
 /// refused.
 fn spawn_host_process(key: &str) -> Result<Child, String> {
     let cli = harness_root().join("packages/bundle/plexar/cli/plexar-harness.mjs");
-    let mut command = Command::new("node");
+    let mut command = Command::new(node_command_with(resource_dir().as_deref()));
     command
         .arg(&cli)
         .args(["web", "--no-open", "--port", "0"])
@@ -513,6 +554,13 @@ fn start_at_launch(app: &tauri::AppHandle, state: &HostState) {
 
 fn main() {
     tauri::Builder::default()
+        .setup(|app| {
+            // `resource_dir()` needs the app handle, so it is resolved once here (before
+            // `start_at_launch`'s own `.setup` closure runs, since builder hooks fire in the order
+            // added) rather than at each `harness_root()`/`node_command_with()` call.
+            let _ = RESOURCE_DIR.set(app.path().resource_dir().ok());
+            Ok(())
+        })
         .manage(HostState {
             child_pid: Arc::new(Mutex::new(None)),
             shutting_down: Arc::new(AtomicBool::new(false)),
@@ -562,5 +610,49 @@ mod tests {
         assert_eq!(host_exit_action(Some(0)), HostExitAction::Other);
         assert_eq!(host_exit_action(Some(1)), HostExitAction::Other);
         assert_eq!(host_exit_action(None), HostExitAction::Other);
+    }
+
+    #[test]
+    fn harness_root_with_no_resource_dir_falls_back_to_checkout() {
+        std::env::remove_var("PLEXAR_HARNESS_ROOT");
+        assert_eq!(harness_root_with(None), PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../..")));
+    }
+
+    #[test]
+    fn harness_root_with_staged_runtime_present_uses_it() {
+        std::env::remove_var("PLEXAR_HARNESS_ROOT");
+        let dir = std::env::temp_dir().join("plexar-desktop-test-harness-root-staged");
+        let staged = dir.join(STAGED_HARNESS_DIR);
+        std::fs::create_dir_all(&staged).unwrap();
+        assert_eq!(harness_root_with(Some(&dir)), staged);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn harness_root_with_resource_dir_but_no_staged_runtime_falls_back_to_checkout() {
+        std::env::remove_var("PLEXAR_HARNESS_ROOT");
+        let dir = std::env::temp_dir().join("plexar-desktop-test-harness-root-empty");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(harness_root_with(Some(&dir)), PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../..")));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn node_command_with_no_staged_node_uses_path_node() {
+        let dir = std::env::temp_dir().join("plexar-desktop-test-node-command-empty");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(node_command_with(Some(&dir)), PathBuf::from("node"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn node_command_with_staged_node_present_uses_it() {
+        let dir = std::env::temp_dir().join("plexar-desktop-test-node-command-staged");
+        let node_dir = dir.join("plexar-runtime/node");
+        std::fs::create_dir_all(&node_dir).unwrap();
+        let node_exe = node_dir.join("node.exe");
+        std::fs::write(&node_exe, b"").unwrap();
+        assert_eq!(node_command_with(Some(&dir)), node_exe);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
