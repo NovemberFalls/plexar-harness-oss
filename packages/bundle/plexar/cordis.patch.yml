@@ -30,10 +30,10 @@
           (() => {
             const known = {
               'Qwen/Qwen3.6-35B-A3B': {
-                name: 'Qwen3.6 35B', input: ['text'], contextWindow: 131072, maxTokens: 16384,
+                name: 'Qwen3.6 35B', input: ['text', 'image'], contextWindow: 131072, maxTokens: 16384,
                 compat: { thinkingFormat: 'qwen-chat-template' }, reasoningEfforts: { off: null, high: 'high' },
               },
-              'prism-ml/Ternary-Bonsai-2-27B': { name: 'Bonsai 2 27B', input: ['text'], contextWindow: 131072, maxTokens: 16384 },
+              'prism-ml/Ternary-Bonsai-2-27B': { name: 'Bonsai 2 27B', input: ['text', 'image'], contextWindow: 131072, maxTokens: 16384 },
             };
             const fromTable = id => ({ id, ...known[id] });
             let served;
@@ -162,7 +162,8 @@
         - id: plexar-tool-bash
           name: '@deepseek-ai/dsh-tool-bash'
 
-# ---- browser QA: Playwright over MCP, headless Chromium launched per session ----
+# ---- browser QA: Playwright over MCP, a visible Chromium window launched per session ----
+# Headed by default so people can watch what the agent does; PLEXAR_BROWSER_HEADLESS=1 hides it.
 - insert:
     - id: plexar-browser-use
       name: '@deepseek-ai/dsh-browser-use'
@@ -170,7 +171,7 @@
       name: '@deepseek-ai/dsh-experimental-browser-use-playwright-mcp'
       config:
         mode: launch
-        headless: !!js process.env.PLEXAR_BROWSER_HEADED !== '1'
+        headless: !!js process.env.PLEXAR_BROWSER_HEADLESS === '1'
 
 # ---- no OS sandbox: shell commands run unconfined and ask first ----------------
 # The base bundle confines every shell command (bwrap/Seatbelt/Windows ACL runner).
