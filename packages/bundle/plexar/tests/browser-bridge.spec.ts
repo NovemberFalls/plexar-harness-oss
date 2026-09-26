@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
 import { chooseBrowser, Config, PLEXAR_BRIDGE_EXTENSION_ID, PLEXAR_BRIDGE_STORE_EXTENSION_ID, useMyChromeOn } from '../src/browser-bridge/index.ts'
+import { CDP_ENDPOINT_ENV, playwrightMcpLaunch } from '@deepseek-ai/dsh-experimental-browser-use-playwright-mcp'
 import { extensionInstalled, userDataDirs } from '../src/browser-bridge/chrome.ts'
 import { CdpRelayServer } from '../src/browser-bridge/relay.ts'
 
@@ -153,12 +154,29 @@ describe('CdpRelayServer', () => {
     const opened: string[] = []
     const server = relay(async (url) => { opened.push(url) }, other)
     await server.start()
-    await server.establishExtensionConnection('Plexar Harness', 1)
-    expect(new URL(opened[0]!).host).toBe(other)
     expect((await connect(server.extensionEndpoint(), EXTENSION_ORIGIN)).accepted).toBe(false)
     const accepted = await connect(server.extensionEndpoint(), `chrome-extension://${other}`)
     expect(accepted.accepted).toBe(true)
     accepted.ws.close()
+    await server.establishExtensionConnection('Plexar Harness', 1)
+    expect(new URL(opened[0]!).host).toBe(other)
+  })
+
+  it('accepts one /extension handshake per token and refuses every later one', async () => {
+    const server = relay()
+    await server.start()
+    const first = await connect(server.extensionEndpoint(), EXTENSION_ORIGIN)
+    expect(first.accepted).toBe(true)
+    first.ws.close()
+    await new Promise<void>((resolve) => { first.ws.once('close', () => { resolve() }) })
+    expect((await connect(server.extensionEndpoint(), EXTENSION_ORIGIN)).accepted).toBe(false)
+  })
+
+  it('expires the /extension token when the connect wait times out', async () => {
+    const server = relay()
+    await server.start()
+    expect(await server.establishExtensionConnection('Plexar Harness', 1)).toBe(false)
+    expect((await connect(server.extensionEndpoint(), EXTENSION_ORIGIN)).accepted).toBe(false)
   })
 })
 
@@ -176,6 +194,13 @@ describe('chooseBrowser', () => {
       },
     })
     expect(choice).toMatchObject({ mode: 'attach', endpoint: server.cdpEndpoint() })
+  })
+
+  it('passes the relay endpoint to the Playwright server in its environment, not its arguments', () => {
+    const endpoint = 'ws://127.0.0.1:1/cdp/secret-token'
+    const launch = playwrightMcpLaunch({ mode: 'attach', endpoint }, { endpointInEnv: true })
+    expect(launch.args.join(' ')).not.toContain('secret-token')
+    expect(launch.env[CDP_ENDPOINT_ENV]).toBe(endpoint)
   })
 
   it('opens the relay for the installed extension id it was given', async () => {

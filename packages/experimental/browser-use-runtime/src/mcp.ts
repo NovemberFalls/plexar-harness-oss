@@ -94,6 +94,8 @@ export interface SessionMcpOptions {
 export interface SessionMcpLaunch {
   /** Arguments passed directly without a shell, replacing `SessionMcpOptions.args`. */
   args: string[]
+  /** Overrides merged over `SessionMcpOptions.env` for this Session's server only. */
+  env?: Record<string, string>
   /** Release resources the choice holds, after the Session's server closed. */
   close?: () => void
 }
@@ -162,7 +164,7 @@ export function mountSessionMcp(ctx: Context, options: SessionMcpOptions): void 
             serverName: options.name,
             command: options.command,
             args: launch?.args ?? options.args,
-            ...options.env === undefined ? {} : { env: options.env },
+            ...options.env === undefined && launch?.env === undefined ? {} : { env: { ...options.env, ...launch?.env } },
             ...agent.session.header.cwd === undefined ? {} : { cwd: agent.session.header.cwd },
             ...options.toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs: options.toolCallTimeoutMs },
             failOnStartupError: true,

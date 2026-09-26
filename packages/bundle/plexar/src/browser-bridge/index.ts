@@ -3,11 +3,12 @@
  * Plexar Browser Bridge extension, falling back to a browser window of the agent's own.
  *
  * For each new or resumed Session, while the `useMyChrome` feature is on and a Chrome or Edge profile has
- * the `extensionId` extension installed, the plugin starts a relay on 127.0.0.1, opens the extension's
- * connect page in the person's browser, and waits `connectTimeoutMs` for the extension. Without an
- * install it opens nothing and does not wait. Connected, the Session's Playwright server attaches to the relay's CDP endpoint;
- * the relay stops when that server closes. Otherwise (feature off, extension not installed, no Chrome or
- * Edge found, or no extension in time) the server launches its own isolated Chromium, visible unless `headless`. A miss
+ * one of the `extensionIds` extensions installed, the plugin starts a relay on 127.0.0.1, opens the
+ * extension's connect page in the person's browser, and waits `connectTimeoutMs` for the extension. Without
+ * an install it opens nothing and does not wait. Connected, the Session's Playwright server attaches to the
+ * relay's CDP endpoint, passed in its environment; the relay stops when that server closes. Otherwise
+ * (feature off, extension not installed, no Chrome or Edge found, or no extension in time) the server
+ * launches its own isolated Chromium, visible unless `headless`. A miss
  * prints one install hint to the person through the logger, once per activation; the model sees the
  * same browser tools either way.
  * @module @plexar/dsh-plexar/browser-bridge
@@ -149,7 +150,9 @@ export function apply(ctx: Context, config: Config): void {
       }),
     })
     if (choice.mode === 'attach') {
-      return { args: playwrightMcpLaunch({ mode: 'attach', endpoint: choice.endpoint }).args, close: choice.close }
+      // The endpoint carries the relay token; the child environment keeps it out of process listings.
+      const attach = playwrightMcpLaunch({ mode: 'attach', endpoint: choice.endpoint }, { endpointInEnv: true })
+      return { args: attach.args, env: attach.env, close: choice.close }
     }
     if (choice.extensionMissing && !hinted) {
       hinted = true

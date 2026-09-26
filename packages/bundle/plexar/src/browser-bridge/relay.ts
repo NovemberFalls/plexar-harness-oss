@@ -17,7 +17,8 @@
 // Forked from microsoft/playwright@b9a34ac7783a1b6c2e1dfff0c08ac744c048fa59 packages/playwright-core/src/tools/mcp/cdpRelay.ts.
 // Plexar changes: the connect page belongs to the configured Plexar Browser Bridge extension; the server listens on
 // 127.0.0.1 only; each relay's /cdp and /extension paths end in a fresh 256-bit random token; /extension accepts
-// only the configured extension origin and /cdp refuses any browser-page origin; the extension wait takes an explicit
+// only the configured extension origin and /cdp refuses any browser-page origin; the /extension token admits one handshake and
+// expires when the connect wait ends; the extension wait takes an explicit
 // timeout and reports a miss instead of throwing; the browser opener is injected. The relay<->extension wire
 // protocol (connect URL params mcpRelayUrl, client, protocolVersion, token; protocol v2 messages) is unchanged.
 // CDP params and results are untyped JSON relayed between Playwright and the extension, so they stay `any`.
@@ -27,7 +28,7 @@
  *
  * Endpoints (both on 127.0.0.1, both ending in this relay's random token):
  * - /cdp/<token> - full CDP interface for Playwright
- * - /extension/<token> - extension connection
+ * - /extension/<token> - extension connection; single use, and expired once the connect wait ends
  * @module @plexar/dsh-plexar/browser-bridge/relay
  */
 
@@ -67,6 +68,8 @@ export class CdpRelayServer {
   private readonly _openConnectPage: (url: string) => Promise<void>
   private readonly _cdpPath: string
   private readonly _extensionPath: string
+  /** Set by the first accepted /extension handshake or the end of the connect wait; later handshakes are refused. */
+  private _extensionTokenSpent = false
   private _cdpConnection: WebSocket | null = null
   private _extensionConnection: ExtensionConnection | null = null
   private readonly _handler: ExtensionProtocolV2
@@ -108,7 +111,11 @@ export class CdpRelayServer {
   private _allowed(pathname: string, request: IncomingMessage): boolean {
     const origin = request.headers.origin
     if (pathname === this._cdpPath) return origin === undefined
-    if (pathname === this._extensionPath) return origin === `chrome-extension://${this._extensionId}`
+    if (pathname === this._extensionPath) {
+      if (this._extensionTokenSpent || origin !== `chrome-extension://${this._extensionId}`) return false
+      this._extensionTokenSpent = true
+      return true
+    }
     return false
   }
 
@@ -157,6 +164,7 @@ export class CdpRelayServer {
    * @param clientName - name shown to the person on the connect page.
    * @param timeoutMs - how long to wait for the extension.
    * @param signal - aborts the wait with its reason.
+   * The /extension token expires when this wait ends, whatever the outcome.
    * @returns true once connected; false when the browser could not be opened, the extension
    *   did not connect in time, or it disconnected before its handshake.
    */
@@ -165,6 +173,7 @@ export class CdpRelayServer {
     try {
       await this._openConnectPage(this.connectUrl(clientName))
     } catch (error) {
+      this._extensionTokenSpent = true
       logUnhandledError(error)
       return false
     }
@@ -184,6 +193,7 @@ export class CdpRelayServer {
       return await Promise.race([connected, deadline])
     } finally {
       clearTimeout(timer)
+      this._extensionTokenSpent = true
       if (onAbort) signal?.removeEventListener('abort', onAbort)
     }
   }

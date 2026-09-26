@@ -14,9 +14,13 @@
  * limitations under the License.
  */
 
+/**
+ * Service-worker console logging, off by default. Set `globalThis.PLEXAR_BRIDGE_DEBUG = true` in the
+ * service-worker console to turn it on. Callers pass method names, ids, and errors, never relay message bodies.
+ * @param args - values printed after the bridge prefix.
+ */
 export function debugLog(...args: unknown[]): void {
-  const enabled = true
-  if (enabled) {
+  if ((globalThis as { PLEXAR_BRIDGE_DEBUG?: unknown }).PLEXAR_BRIDGE_DEBUG === true) {
     // eslint-disable-next-line no-console
     console.log('[Plexar Browser Bridge]', ...args)
   }
@@ -261,7 +265,7 @@ export class RelayConnection {
     try {
       message = JSON.parse(event.data)
     } catch (error: any) {
-      debugLog(`Error parsing message ${event.data}:`, error)
+      debugLog('Error parsing relay message:', error)
       this._sendError(-32700, `Error parsing message: ${error.message}`)
       return
     }
@@ -272,7 +276,7 @@ export class RelayConnection {
     try {
       response.result = await this._handleCommand(message)
     } catch (error: any) {
-      debugLog(`Error handling command ${JSON.stringify(message)}:`, error)
+      debugLog(`Error handling command ${String(message.method)} (id ${String(message.id)}):`, error)
       response.error = error.message
     }
     this._sendMessage(response)
