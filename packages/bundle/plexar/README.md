@@ -77,6 +77,15 @@ Upstream seams: `mountSessionMcp` in `@deepseek-ai/dsh-experimental-browser-use-
 `skills/<name>/SKILL.md` bundles mount through the `skill-filesystem` `customSkillDirs` row. The ten
 `orch-*` skills are ported from Claude Code with a harness tool map on top; build new ones here.
 
+## Document tools
+
+`cordis.patch.yml`'s `plexar-document-tools` row mounts `python/tools`' `plexar_tools` MCP server
+(`python -m plexar_tools.harness_mcp`, chat-DEC-397) over stdio, giving the model `mcp__plexar-doc__*`
+read/find/query/convert/extract/create tools that take a file `path` (resolved inside the session
+workspace; anything outside it is refused) instead of inline bytes. `PLEXAR_PYTHON` overrides the
+interpreter; `failOnStartupError: false` means a machine without a usable Python 3.12+ still starts
+Harness, just without these six tools. See [python/tools/README.md](../../../python/tools/README.md).
+
 ## Effort
 
 Qwen declares `off` and `high`, sent as vLLM's `enable_thinking` via `thinkingFormat: qwen-chat-template`.

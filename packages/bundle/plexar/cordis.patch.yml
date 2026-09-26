@@ -97,6 +97,7 @@
     # A row's config replaces the base row's, so sdk-app's setting is restated here.
     maxTokensAsSuccess: !!js "process.env.DSH_MAX_TOKENS_AS_SUCCESS === undefined ? true : JSON.parse(process.env.DSH_MAX_TOKENS_AS_SUCCESS)"
     productName: Plexar Harness
+    serverName: plexar-harness-sdk-runtime
 
 # ---- DeepSeek-cloud rows: off. Nothing in base injects these services. -------
 - id: llm-deepseek
@@ -298,3 +299,25 @@
 - insert:
     - id: plexar-revocation
       name: '@plexar/dsh-plexar/revocation'
+
+# ---- document tools: read_file/find_in_file/query_sheet/convert_document/extract_document/
+# create_document over MCP stdio, by file path. Spawns python/tools' plexar_tools.harness_mcp
+# (chat-DEC-397 — stdlib-only, no venv), which resolves every `path`/`sources` argument against
+# PLEXAR_TOOLS_ROOT and refuses one outside it. PLEXAR_PYTHON overrides the interpreter; the
+# default is `python` on Windows and `python3` elsewhere, found on PATH. A missing or below-3.12
+# Python only drops these six tools — failOnStartupError stays false so Harness still starts. N90.
+- insert:
+    - id: plexar-document-tools
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        transport: stdio
+        serverName: plexar-doc
+        command: !!js "process.env.PLEXAR_PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3')"
+        args: ['-m', 'plexar_tools.harness_mcp']
+        cwd: !!js process.cwd()
+        env:
+          # The plexar-harness launcher always sets PLEXAR_HARNESS_ROOT; without it the server fails to start and
+          # the session runs without these tools (failOnStartupError: false).
+          PYTHONPATH: !!js (process.env.PLEXAR_HARNESS_ROOT ?? '') + '/python/tools/src'
+          PLEXAR_TOOLS_ROOT: !!js process.cwd()
+        failOnStartupError: false

@@ -884,6 +884,8 @@ async function passGate() {
 }
 
 if (isMain) {
+  // Hosts and their tool servers (python/tools) locate the harness checkout or install through this.
+  process.env.PLEXAR_HARNESS_ROOT ??= harnessRoot();
   const subcommand = process.argv[2];
   if (subcommand === 'web') {
     // Not signed in on a real terminal: sign in here first, then launch, instead of just printing
