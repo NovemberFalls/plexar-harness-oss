@@ -18,6 +18,19 @@ export function harnessRoot() {
  * One harness process for one workspace.
  * Events: `update` (sessionId, update), `permission` (params, reply(optionId|null)), `exit` (code).
  */
+/**
+ * One line for a JSON-RPC error. The ACP SDK answers a plain thrown error with the bare message
+ * "Internal error" and puts the cause in `data.details`, so the details are appended.
+ * @param {string} method - the request's method, prefixed to the line.
+ * @param {{message?: string, data?: {details?: unknown}}} error - the response's `error` member.
+ * @returns {string}
+ */
+export function rpcErrorMessage(method, error) {
+  const message = error.message ?? JSON.stringify(error);
+  const details = typeof error.data?.details === 'string' ? error.data.details : undefined;
+  return details && !message.includes(details) ? `${method}: ${message}: ${details}` : `${method}: ${message}`;
+}
+
 export class HarnessRuntime extends EventEmitter {
   /**
    * @param {{workspace: string, profile?: string, env?: Record<string,string>}} options
@@ -140,7 +153,7 @@ export class HarnessRuntime extends EventEmitter {
       const waiter = this.pending.get(msg.id);
       if (!waiter) return;
       this.pending.delete(msg.id);
-      if (msg.error) waiter.reject(new Error(`${waiter.method}: ${msg.error.message ?? JSON.stringify(msg.error)}`));
+      if (msg.error) waiter.reject(new Error(rpcErrorMessage(waiter.method, msg.error)));
       else waiter.resolve(msg.result);
     } else if (msg.method === 'session/update') {
       this.emit('update', msg.params?.sessionId, msg.params?.update ?? {});

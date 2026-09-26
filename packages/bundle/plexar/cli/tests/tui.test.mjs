@@ -186,6 +186,11 @@ check('answer starts under a bullet and continues indented', plain[0].startsWith
 const { explain } = await import(`${cli}errors.mjs`);
 check('rig loading error reads as a sentence', explain(new Error('turn failed: 503: {"message":"Model x is not ready: loading model weights (55%).","type":"engine_unavailable"}')) === 'The Plexar rig is still loading the model (55%). Try again in a moment.');
 check('unknown errors pass through', explain(new Error('boom')) === 'boom');
+check('a revoked key mid-turn reads as the revocation copy', explain(new Error('session/prompt: Internal error: turn failed: 403 {"error":{"code":"product_not_granted"}}')) === 'Plexar Harness access was revoked. Ask the Plexar owner.');
+check('a 401 asks the person to sign in again', explain(new Error('turn failed: 401 Unauthorized')) === 'Please sign in again: plexar-harness login');
+const { rpcErrorMessage } = await import(`${cli}acp.mjs`);
+check('a bare Internal error carries the SDK details', rpcErrorMessage('session/new', { message: 'Internal error', data: { details: 'model x is not served' } }) === 'session/new: Internal error: model x is not served');
+check('details already in the message are not repeated', rpcErrorMessage('session/prompt', { message: 'Internal error: turn failed: boom', data: { details: 'boom' } }) === 'session/prompt: Internal error: turn failed: boom');
 
 const { spawnSync } = await import('node:child_process');
 const { fileURLToPath } = await import('node:url');
