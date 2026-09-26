@@ -12,6 +12,7 @@
 // linked from the rewritten HTML below.
 
 import { readFile, writeFile, mkdir, cp, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
@@ -73,7 +74,9 @@ async function rewriteHtml(name) {
       .replace(`type="module" src="${name}.tsx"`, `type="module" src="lib/ui/${name}.bundle.js"`)
       .replaceAll('href="../../icons/', 'href="icons/')
       .replace(/href="([a-zA-Z]+\.css)"/g, 'href="lib/ui/$1"')
-      .replace('</head>', `  <link rel="stylesheet" href="lib/ui/${name}.bundle.css">\n</head>`);
+      .replace('</head>', existsSync(resolve(dist, 'lib/ui', `${name}.bundle.css`))
+        ? `  <link rel="stylesheet" href="lib/ui/${name}.bundle.css">\n</head>`
+        : '</head>');
   await mkdir(dirname(destPath), { recursive: true });
   await writeFile(destPath, html, 'utf8');
 }

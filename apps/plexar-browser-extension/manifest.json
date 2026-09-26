@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Plexar Browser Bridge",
   "version": "0.1.0",
-  "description": "Lets Plexar Harness work in your own Chrome tabs, with your approval.",
+  "description": "Lets Plexar Harness work in your own Chrome, in its own tab.",
   "permissions": [
     "debugger",
     "activeTab",

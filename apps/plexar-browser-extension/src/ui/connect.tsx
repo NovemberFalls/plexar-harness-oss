@@ -16,8 +16,6 @@
 
 import React, { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Button, TabItem } from './tabItem'
-import { AuthTokenSection, getOrCreateAuthToken } from './authToken'
 
 type Status =
   | { type: 'connecting'; message: string }
@@ -37,12 +35,9 @@ const clientInfo = (() => {
 })()
 
 const ConnectApp: React.FC = () => {
-  const [tabs, setTabs] = useState<chrome.tabs.Tab[]>([])
   const [status, setStatus] = useState<Status | null>(null)
-  const [showTabList, setShowTabList] = useState(true)
 
   const setError = useCallback((message: string) => {
-    setShowTabList(false)
     setStatus({ type: 'error', message })
   }, [])
 
@@ -69,14 +64,13 @@ const ConnectApp: React.FC = () => {
 
       setStatus({
         type: 'connecting',
-        message: `"${clientInfo}" is trying to connect to Plexar Browser Bridge.`,
+        message: `Connecting "${clientInfo}"…`,
       })
 
       const parsedVersion = parseInt(params.get('protocolVersion') ?? '', 10)
       const requestedVersion = isNaN(parsedVersion) ? 1 : parsedVersion
       if (requestedVersion > SUPPORTED_PROTOCOL_VERSION) {
         const extensionVersion = chrome.runtime.getManifest().version
-        setShowTabList(false)
         setStatus({
           type: 'error',
           versionMismatch: {
@@ -89,57 +83,31 @@ const ConnectApp: React.FC = () => {
         setError('The client uses an unsupported protocol version. Update Plexar Harness to the latest version.')
         return
       }
-      // The background only records the relay URL; the WS to the relay opens
-      // once the user clicks Allow.
+      // Plexar change: no approval step. The relay is loopback-only (checked above) and this page
+      // cannot be opened by websites (no web_accessible_resources), so the connection starts at once
+      // and this page's own tab becomes the agent's first tab in the Plexar group. The person's other
+      // tabs are reachable only if they drag them into that group.
       await chrome.runtime.sendMessage({ type: 'connectionRequested', mcpRelayUrl: relayUrl })
-
-      const expectedToken = getOrCreateAuthToken()
-      const token = params.get('token')
-      if (token === expectedToken) {
-        await handleConnectToTab()
-        return
-      }
-      if (token) {
-        setError('Invalid token provided.')
-        return
-      }
-
-      // If this is a browser_navigate command, hide the tab list and show simple allow/reject
-      if (params.get('newTab') === 'true')
-        setShowTabList(false)
-      else
-        await loadTabs()
+      await handleConnectToTab()
     }
     void runAsync()
     // Ping the background every 20s so the MV3 service worker (which holds the
-    // pending connection state) stays above its 30s idle timeout while the
-    // user decides.
+    // pending connection state) stays above its 30s idle timeout.
     const keepalive = setInterval(() => {
       chrome.runtime.sendMessage({ type: 'keepalive' }).catch(() => {})
     }, 20_000)
     return () => clearInterval(keepalive)
   }, [])
 
-  const loadTabs = useCallback(async () => {
-    const response = await chrome.runtime.sendMessage({ type: 'getTabs' })
-    if (response.success)
-      setTabs(response.tabs)
-    else
-      setStatus({ type: 'error', message: 'Failed to load tabs: ' + response.error })
-  }, [])
-
-  const handleConnectToTab = useCallback(async (tab?: chrome.tabs.Tab) => {
-    setShowTabList(false)
-
+  const handleConnectToTab = useCallback(async () => {
     try {
       const response = await chrome.runtime.sendMessage({
         type: 'connectToTab',
-        tab,
         clientName: clientInfo,
       })
 
       if (response?.success) {
-        setStatus({ type: 'connected', message: `"${clientInfo}" connected.` })
+        setStatus({ type: 'connected', message: `"${clientInfo}" is working in this tab. Your other tabs are not shared.` })
       } else {
         setStatus({
           type: 'error',
@@ -163,40 +131,6 @@ const ConnectApp: React.FC = () => {
           </div>
         )}
 
-        {status?.type === 'connecting' && (
-          <div className='warning-banner'>
-            <strong>⚠️ Warning:</strong> Allowing this connection exposes the entire browser to Plexar Harness,
-            including any signed-in sessions, cookies, and content in other tabs and windows.
-            Once approved, the agent may also be able to reconnect later without showing this dialog again,
-            unless you regenerate the token below and then restart the browser.
-          </div>
-        )}
-
-        {status?.type === 'connecting' && (
-          <AuthTokenSection />
-        )}
-
-        {showTabList && (
-          <div>
-            <div className='tab-section-title'>
-              You can drag tabs into the Plexar group later to make them accessible to the agent.
-              Optionally, select a tab to allow and immediately switch to it:
-            </div>
-            <div>
-              {tabs.map(tab => (
-                <TabItem
-                  key={tab.id}
-                  tab={tab}
-                  button={
-                    <Button variant='primary' onClick={() => handleConnectToTab(tab)}>
-                      Allow &amp; select
-                    </Button>
-                  }
-                />
-              ))}
-            </div>
-          </div>
-        )}
       </div>
     </div>
   )
