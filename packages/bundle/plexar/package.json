@@ -43,6 +43,10 @@
       "types": "./lib/types/models.d.ts",
       "default": "./lib/types/models.js"
     },
+    "./browser-bridge": {
+      "types": "./lib/types/browser-bridge/index.d.ts",
+      "default": "./lib/types/browser-bridge/index.js"
+    },
     "./typert": {
       "types": "./lib/typert.host.d.ts",
       "default": "./lib/typert.host.js"
@@ -64,6 +68,7 @@
     "lib/types/update.js",
     "lib/types/auth-remote.js",
     "lib/types/models.js",
+    "lib/types/browser-bridge/*.js",
     "lib/typert.host.js",
     "lib/typert.host.d.ts",
     "lib/typert.remote-client.js",
@@ -79,7 +84,8 @@
   "types": "lib/types/index.d.ts",
   "dependencies": {
     "zod": "^4.4.3",
-    "@napi-rs/keyring": "^2.1.0"
+    "@napi-rs/keyring": "^2.1.0",
+    "ws": "^8.21.0"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
@@ -90,6 +96,7 @@
     "@deepseek-ai/dsh-pwsh-local": "workspace:*",
     "@deepseek-ai/dsh-browser-use": "workspace:*",
     "@deepseek-ai/dsh-experimental-browser-use-playwright-mcp": "workspace:*",
+    "@deepseek-ai/dsh-experimental-browser-use-runtime": "workspace:*",
     "@deepseek-ai/dsh-bash-local": "workspace:*",
     "@deepseek-ai/dsh-tools": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
@@ -99,7 +106,8 @@
     "@deepseek-ai/dsh-llm": "workspace:*",
     "@deepseek-ai/dsh-settings": "workspace:*",
     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
-    "@deepseek-ai/schemastery": "workspace:~"
+    "@deepseek-ai/schemastery": "workspace:~",
+    "@types/ws": "^8.18.1"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
@@ -109,6 +117,7 @@
     "@deepseek-ai/dsh-pwsh-local": "workspace:*",
     "@deepseek-ai/dsh-browser-use": "workspace:*",
     "@deepseek-ai/dsh-experimental-browser-use-playwright-mcp": "workspace:*",
+    "@deepseek-ai/dsh-experimental-browser-use-runtime": "workspace:*",
     "@deepseek-ai/dsh-bash-local": "workspace:*",
     "@deepseek-ai/dsh-tools": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",

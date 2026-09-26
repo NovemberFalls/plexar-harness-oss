@@ -162,15 +162,18 @@
         - id: plexar-tool-bash
           name: '@deepseek-ai/dsh-tool-bash'
 
-# ---- browser QA: Playwright over MCP, a visible Chromium window launched per session ----
-# Headed by default so people can watch what the agent does; PLEXAR_BROWSER_HEADLESS=1 hides it.
+# ---- browser QA: Playwright over MCP, in the person's Chrome or a window of its own ----
+# "Use my Chrome" (Features switch useMyChrome, on by default) connects each session to the
+# person's Chrome through the Plexar Browser Bridge extension; without it within
+# connectTimeoutMs, a visible Chromium window is launched. PLEXAR_BROWSER_HEADLESS=1 hides that window.
 - insert:
     - id: plexar-browser-use
       name: '@deepseek-ai/dsh-browser-use'
     - id: plexar-browser-playwright
-      name: '@deepseek-ai/dsh-experimental-browser-use-playwright-mcp'
+      name: '@plexar/dsh-plexar/browser-bridge'
       config:
-        mode: launch
+        connectTimeoutMs: 20000
+        extensionId: cnfgenfphpnhddlefhminclbbjdgkbbd
         headless: !!js process.env.PLEXAR_BROWSER_HEADLESS === '1'
 
 # ---- no OS sandbox: shell commands run unconfined and ask first ----------------
@@ -230,6 +233,8 @@
           goals: [create_goal, get_goal, update_goal]
           jobs: [job_output, job_kill, job_list]
           skills: [skill]
+          # No tools: plexar-browser-bridge reads this id to choose the person's Chrome or its own window.
+          useMyChrome: []
     - id: plexar-command-approval
       name: '@plexar/dsh-plexar/command-approval'
       config:

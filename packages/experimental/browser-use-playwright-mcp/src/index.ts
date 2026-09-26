@@ -25,6 +25,23 @@ export const Config: typeof BrowserMcpConfig = BrowserMcpConfig
  */
 export function apply(ctx: Context, config: Config): void {
   validateBrowserMcpConfig(config)
+  const { args, env } = playwrightMcpLaunch(config)
+  mountSessionMcp(ctx, {
+    name: 'playwright-mcp',
+    exclusive: config.mode === 'attach',
+    command: process.execPath,
+    args,
+    env,
+    ...config.toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs: config.toolCallTimeoutMs },
+  })
+}
+
+/**
+ * Server arguments and environment for one browser choice, run under `process.execPath`.
+ * @param config - validated launch or attachment choice.
+ * @returns the pinned server entry plus its arguments, and the environment clearing upstream options.
+ */
+export function playwrightMcpLaunch(config: Config): { args: string[]; env: Record<string, string> } {
   const cli = join(dirname(fileURLToPath(import.meta.resolve('@playwright/mcp/package.json'))), 'cli.js')
   // Upstream environment options can otherwise replace the configured browser
   // mode or import an unrelated profile. Empty values mean absent to its parser.
@@ -39,12 +56,5 @@ export function apply(ctx: Context, config: Config): void {
     if (config.headless) args.push('--headless')
     if (config.executablePath !== undefined) args.push('--executable-path', config.executablePath)
   }
-  mountSessionMcp(ctx, {
-    name: 'playwright-mcp',
-    exclusive: config.mode === 'attach',
-    command: process.execPath,
-    args,
-    env,
-    ...config.toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs: config.toolCallTimeoutMs },
-  })
+  return { args, env }
 }

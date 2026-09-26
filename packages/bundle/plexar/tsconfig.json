@@ -48,6 +48,12 @@
       "path": "../../../vendor/schemastery"
     },
     {
+      "path": "../../experimental/browser-use-runtime"
+    },
+    {
+      "path": "../../experimental/browser-use-playwright-mcp"
+    },
+    {
       "path": "../../typert/protocol"
     }
   ]

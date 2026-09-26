@@ -48,7 +48,8 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     titleKey: 'group.web',
     features: [
       { id: 'webSearch', nameKey: 'feature.webSearch.name', descriptionKey: 'feature.webSearch.description', tools: true },
-      { id: 'browser', nameKey: 'feature.browserUse.name', descriptionKey: 'feature.browserUse.description', modules: ['browser-use', 'experimental-browser-use-playwright-mcp'].map(pkg) },
+      { id: 'browser', nameKey: 'feature.browserUse.name', descriptionKey: 'feature.browserUse.description', modules: [pkg('browser-use'), '@plexar/dsh-plexar/browser-bridge'] },
+      { id: 'useMyChrome', nameKey: 'feature.useMyChrome.name', descriptionKey: 'feature.useMyChrome.description', tools: true },
     ],
   },
   {

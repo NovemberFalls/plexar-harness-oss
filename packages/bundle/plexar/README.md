@@ -62,6 +62,16 @@ Contract: `docs/plexar/07-studio-api-contract.md`. Client Studio vendors: `studi
 (start, stop, list, resume, prompt, cancel, close, model, effort, approvals). After every upstream merge
 run `python packages/bundle/plexar/studio/check_api_drift.py`; exit 1 means the wire moved.
 
+## Use my Chrome
+
+The `plexar-browser-playwright` row loads `src/browser-bridge`, which serves the Playwright browser tools either in the person's own Chrome or Edge (through the Plexar Browser Bridge extension, `apps/plexar-browser-extension`) or in a browser window of the agent's own. The model sees the same tools either way.
+
+Config: `connectTimeoutMs` (default 20000) is how long a Session waits for the extension to connect; `extensionId` (default `cnfgenfphpnhddlefhminclbbjdgkbbd`, 32 letters a-p) names the extension whose connect page is opened, whose `chrome-extension://` origin alone may use the relay's `/extension` path, and whose install is detected; `headless` (from `PLEXAR_BROWSER_HEADLESS=1`), `chromePath`, and `toolCallTimeoutMs` are optional.
+
+Per Session, while the Settings > Features switch `useMyChrome` is on, the plugin first checks every Chrome and Edge profile under the standard user-data directories for a `Preferences` or `Secure Preferences` file listing `extensionId` under `extensions.settings` (store and load-unpacked installs). Not installed: it opens nothing, does not wait, and launches its own window. Installed: it starts a relay on 127.0.0.1 with a random per-relay token, opens the connect page, and attaches to the relay's CDP endpoint once the extension connects. A miss (not installed, no browser found, or no connection in time) launches the agent's own window and logs one install hint to the person per activation.
+
+Upstream seams: `mountSessionMcp` in `@deepseek-ai/dsh-experimental-browser-use-runtime/mcp` accepts a per-Session `prepare` that picks the server arguments and a `close`, and `playwrightMcpLaunch` in `@deepseek-ai/dsh-experimental-browser-use-playwright-mcp` builds launch or attach arguments. Both changes are listed in `CONTINUATION.md` under "Upstream lines we touch".
+
 ## Skills
 
 `skills/<name>/SKILL.md` bundles mount through the `skill-filesystem` `customSkillDirs` row. The ten

@@ -1,0 +1,160 @@
+/**
+ * "Use my Chrome": Playwright browser tools that work in the person's own Chrome or Edge through the
+ * Plexar Browser Bridge extension, falling back to a browser window of the agent's own.
+ *
+ * For each new or resumed Session, while the `useMyChrome` feature is on and a Chrome or Edge profile has
+ * the `extensionId` extension installed, the plugin starts a relay on 127.0.0.1, opens the extension's
+ * connect page in the person's browser, and waits `connectTimeoutMs` for the extension. Without an
+ * install it opens nothing and does not wait. Connected, the Session's Playwright server attaches to the relay's CDP endpoint;
+ * the relay stops when that server closes. Otherwise (feature off, extension not installed, no Chrome or
+ * Edge found, or no extension in time) the server launches its own isolated Chromium, visible unless `headless`. A miss
+ * prints one install hint to the person through the logger, once per activation; the model sees the
+ * same browser tools either way.
+ * @module @plexar/dsh-plexar/browser-bridge
+ */
+
+import type { Context } from '@deepseek-ai/cordis'
+import z from '@deepseek-ai/schemastery'
+import { mountSessionMcp } from '@deepseek-ai/dsh-experimental-browser-use-runtime/mcp'
+import type { SessionMcpLaunch } from '@deepseek-ai/dsh-experimental-browser-use-runtime/mcp'
+import { playwrightMcpLaunch } from '@deepseek-ai/dsh-experimental-browser-use-playwright-mcp'
+import type {} from '@deepseek-ai/dsh-settings'
+import { extensionInstalled, findChrome, openInBrowser } from './chrome.ts'
+import { CdpRelayServer } from './relay.ts'
+
+export const name = 'plexar-browser-bridge'
+export const inject = ['browserUse', 'agents', 'tools', 'systemPrompt']
+
+/** Feature id in the `plexar-feature-toggles` `off` setting that turns the bridge off. */
+export const USE_MY_CHROME_FEATURE = 'useMyChrome'
+
+/** Settings namespace holding the Features `off` list. */
+const FEATURE_TOGGLES_NS = 'plexar-feature-toggles'
+
+/** Chrome Web Store id of the Plexar Browser Bridge extension, pinned by its manifest key. */
+export const PLEXAR_BRIDGE_EXTENSION_ID = 'cnfgenfphpnhddlefhminclbbjdgkbbd'
+
+/** The line shown to the person when the extension did not connect. */
+export const INSTALL_HINT = 'Install Plexar Browser Bridge from plexar.tech/harness/browser to let the agent use your Chrome.'
+
+/** Name shown on the extension's connect page. */
+const CLIENT_NAME = 'Plexar Harness'
+
+/** Plugin configuration. */
+export interface Config {
+  /** Milliseconds to wait for the extension before launching the agent's own browser. */
+  connectTimeoutMs: number
+  /** Id of the Plexar Browser Bridge extension: its connect page, its allowed /extension origin, and the install check. */
+  extensionId: string
+  /** Whether the fallback browser runs without a visible window. */
+  headless: boolean
+  /** The person's Chrome or Edge executable; omission searches the standard install locations. */
+  chromePath?: string
+  /** Per-call timeout override in milliseconds; omission uses the MCP client default. */
+  toolCallTimeoutMs?: number
+}
+
+export const Config: z<Config> = z.object({
+  connectTimeoutMs: z.natural().min(1).default(20000),
+  extensionId: z.string().pattern(/^[a-p]{32}$/u).default(PLEXAR_BRIDGE_EXTENSION_ID),
+  headless: z.boolean().default(false),
+  chromePath: z.string().pattern(/\S/u),
+  toolCallTimeoutMs: z.natural().min(1),
+}) as z<Config>
+
+/** The relay operations `chooseBrowser` uses. */
+export interface BridgeRelay {
+  start(): Promise<void>
+  establishExtensionConnection(clientName: string, timeoutMs: number, signal?: AbortSignal): Promise<boolean>
+  cdpEndpoint(): string
+  stop(): void
+}
+
+/** Where one Session's browser tools run. */
+export type BrowserChoice =
+  | { mode: 'attach'; endpoint: string; close: () => void }
+  | { mode: 'launch'; extensionMissing: boolean }
+
+/**
+ * Decide one Session's browser: the person's own through a connected relay, or a launched one.
+ * @param options.useMyChrome - whether the `useMyChrome` feature is on.
+ * @param options.extensionInstalled - whether the extension is installed; consulted only while the feature is on.
+ * @param options.createRelay - creates an unstarted relay; not called when the feature is off or the extension is not installed.
+ * @param options.timeoutMs - how long to wait for the extension.
+ * @param options.signal - aborts the wait; the relay is stopped and the abort reason rethrown.
+ * @returns an attachment owning the running relay, or launch with whether the extension was missed.
+ */
+export async function chooseBrowser(options: {
+  useMyChrome: boolean
+  extensionInstalled: () => boolean
+  createRelay: () => BridgeRelay
+  timeoutMs: number
+  signal: AbortSignal
+}): Promise<BrowserChoice> {
+  if (!options.useMyChrome) return { mode: 'launch', extensionMissing: false }
+  if (!options.extensionInstalled()) return { mode: 'launch', extensionMissing: true }
+  const relay = options.createRelay()
+  let connected = false
+  try {
+    await relay.start()
+    connected = await relay.establishExtensionConnection(CLIENT_NAME, options.timeoutMs, options.signal)
+  } finally {
+    if (!connected) relay.stop()
+  }
+  if (!connected) return { mode: 'launch', extensionMissing: true }
+  return { mode: 'attach', endpoint: relay.cdpEndpoint(), close: () => { relay.stop() } }
+}
+
+/**
+ * Whether the person left "Use my Chrome" on; true when the Features plugin or settings are absent.
+ * @param forms - live settings forms (`settings.describe()`), or undefined without a settings service.
+ * @returns false only when the `plexar-feature-toggles` `off` setting lists `useMyChrome`.
+ */
+export function useMyChromeOn(forms: readonly { ns: string; value: unknown }[] | undefined): boolean {
+  const value = forms?.find(form => form.ns === FEATURE_TOGGLES_NS)?.value
+  const off = typeof value === 'object' && value !== null && 'off' in value ? value.off : undefined
+  return !(Array.isArray(off) && off.includes(USE_MY_CHROME_FEATURE))
+}
+
+/**
+ * Register the Playwright browser provider with a per-Session choice between the person's browser and a launched one.
+ * @param ctx - provider context supplying browser use, Agents, tools, and prompt assembly.
+ * @param config - the resolved plugin configuration.
+ */
+export function apply(ctx: Context, config: Config): void {
+  const launch = playwrightMcpLaunch({ mode: 'launch', headless: config.headless })
+  let hinted = false
+  const prepare = async (_agent: unknown, signal: AbortSignal): Promise<SessionMcpLaunch> => {
+    const choice = await chooseBrowser({
+      useMyChrome: useMyChromeOn(ctx.get('settings')?.describe()),
+      timeoutMs: config.connectTimeoutMs,
+      signal,
+      extensionInstalled: () => extensionInstalled(config.extensionId),
+      createRelay: () => new CdpRelayServer({
+        extensionId: config.extensionId,
+        openConnectPage: async (url) => {
+          const chrome = config.chromePath ?? findChrome()
+          if (chrome === undefined) throw new Error('no Chrome or Edge installation found')
+          await openInBrowser(chrome, url)
+        },
+      }),
+    })
+    if (choice.mode === 'attach') {
+      return { args: playwrightMcpLaunch({ mode: 'attach', endpoint: choice.endpoint }).args, close: choice.close }
+    }
+    if (choice.extensionMissing && !hinted) {
+      hinted = true
+      ctx.logger.warn(INSTALL_HINT)
+    }
+    return { args: launch.args }
+  }
+  mountSessionMcp(ctx, {
+    name: 'playwright-mcp',
+    exclusive: false,
+    command: process.execPath,
+    args: launch.args,
+    env: launch.env,
+    prepare,
+    ...config.toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs: config.toolCallTimeoutMs },
+  })
+}

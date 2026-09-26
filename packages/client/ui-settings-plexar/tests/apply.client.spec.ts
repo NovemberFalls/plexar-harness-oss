@@ -36,7 +36,7 @@ function plugin(moduleName: string, enabled: boolean, readOnly = false): PluginI
 
 const PLUGINS: readonly PluginInfo[] = [
   plugin('@deepseek-ai/dsh-browser-use', true),
-  plugin('@deepseek-ai/dsh-experimental-browser-use-playwright-mcp', false),
+  plugin('@plexar/dsh-plexar/browser-bridge', false),
   plugin('@deepseek-ai/dsh-tool-web', true, true),
   plugin('@deepseek-ai/dsh-unknown-tool', true),
 ]
@@ -214,7 +214,7 @@ describe('ui-settings-plexar apply', () => {
     const groups = face.hooks.features.getSnapshot().groups
     expect(groups.map(group => [group.title, group.rows.map(row => [row.id, row.enabled])])).toEqual([
       ['Coding', [['shell', true], ['files', false]]],
-      ['Web', [['webSearch', true], ['browser', true]]],
+      ['Web', [['webSearch', true], ['browser', true], ['useMyChrome', true]]],
       ['Helper agents', [['subagents', true], ['workflows', true]]],
       ['Planning', [['todos', true], ['goals', true]]],
       ['Background work', [['jobs', true], ['skills', true]]],
@@ -253,7 +253,7 @@ describe('ui-settings-plexar apply', () => {
 
     face.setEnabled('browser', true)
     await vi.waitFor(() => { expect(setPluginEnabled).toHaveBeenCalledTimes(1) })
-    expect(setPluginEnabled).toHaveBeenCalledWith('e-@deepseek-ai/dsh-experimental-browser-use-playwright-mcp', true)
+    expect(setPluginEnabled).toHaveBeenCalledWith('e-@plexar/dsh-plexar/browser-bridge', true)
   })
 
   it('switches a bundle feature through setBundleEnabled', async () => {
