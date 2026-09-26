@@ -236,11 +236,13 @@ export class App {
       process.stdout.write(CLEAR);
       this.spinner.start('Waking the harness…');
     }
+    // The access check runs before the host starts: the host reads PLEXAR_HARNESS_KEY and the model
+    // lists from its env once, at spawn, so the saved sign-in must be applied first.
+    if (this.interactive) await this.ensureSignedIn();
     await this.startRuntime();
     if (this.interactive) {
       // Signed out or unentitled: the host has no key, so `session/new` would fail; the notice
       // below is shown instead, and `startSession()` runs again once `/login` succeeds.
-      await this.ensureSignedIn();
       await this.startSession();
     } else {
       await this.openSession();
