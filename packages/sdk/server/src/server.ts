@@ -65,6 +65,11 @@ export interface HarnessSdkJsonRpcServerOptions {
    * unset reproduces upstream's error text byte-for-byte.
    */
   productName?: string
+  /**
+   * `initialize` response `serverInfo.name` (default `'deepseek-harness-sdk-runtime'`);
+   * unset reproduces upstream's wire identity byte-for-byte.
+   */
+  serverName?: string
 }
 
 function successStatus(reason: string, options: HarnessSdkJsonRpcServerOptions): 'ok' | 'error' {
@@ -172,7 +177,7 @@ export class HarnessSdkJsonRpcServer {
     this.reasoningEffort = reasoningEffort
     this.maxTokens = params.maxTokens
     this.initialized = true
-    return { serverInfo: { name: 'deepseek-harness-sdk-runtime', version: '0.0.1' } }
+    return { serverInfo: { name: this.options.serverName ?? 'deepseek-harness-sdk-runtime', version: '0.0.1' } }
   }
 
   /**
