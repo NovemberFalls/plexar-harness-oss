@@ -250,7 +250,7 @@ export class App {
         if (!match) throw new Error(`unknown model ${this.args.model}; available: ${optionValues(this.configOptions, 'model').map((v) => modelId(v.value)).join(', ')}`);
         await this.setOption('model', match.value, false);
       }
-      if (this.args.effort !== undefined) await this.setOption('reasoning_effort', EFFORTS[this.args.effort], false);
+      if (this.args.effort !== undefined) await this.setEffort(this.args.effort, false);
     }
     if (this.tty) this.spinner.stop();
 
@@ -481,11 +481,29 @@ export class App {
         const match = findModel(this.configOptions, this.args.model);
         if (match) await this.setOption('model', match.value, false);
       }
-      if (this.args.effort !== undefined) await this.setOption('reasoning_effort', EFFORTS[this.args.effort], false);
+      if (this.args.effort !== undefined) await this.setEffort(this.args.effort, false);
     } catch (error) {
       this.sessionId = null;
       this.printNotice(`Could not start a session: ${explain(error)}. Press Enter to retry.`);
     }
+  }
+
+  /**
+   * Apply an `-e`/`/effort` name. `default` sends the provider-default value only when the current
+   * model lists one; models whose efforts come from Plexar list only their levels, so `default`
+   * keeps the model's preselected effort instead of sending a value the host rejects. A model with
+   * no effort option (no reasoning levels) ignores every name.
+   * @param {'off'|'high'|'default'} name
+   * @param {boolean} announce - passed through to `setOption`.
+   */
+  async setEffort(name, announce) {
+    const value = EFFORTS[name];
+    const levels = optionValues(this.configOptions, 'reasoning_effort');
+    if (levels.length === 0 || (name === 'default' && !levels.some((o) => o.value === value))) {
+      if (announce) process.stdout.write(style.dim(`  effort: ${optionLabel(this.configOptions, 'reasoning_effort')} (this model's default)\n`));
+      return undefined;
+    }
+    return this.setOption('reasoning_effort', value, announce);
   }
 
   /** Set the env vars the ACP host (and the `plexar` provider inside it) read for the signed-in key and model lists. */
@@ -731,7 +749,7 @@ export class App {
       case 'effort': {
         if (!arg) return say(`  effort: ${style.bold(optionLabel(this.configOptions, 'reasoning_effort'))}  ${style.dim('(off | high | default)')}\n`);
         if (!(arg in EFFORTS)) return say(style.yellow('  /effort off | high | default\n'));
-        return this.setOption('reasoning_effort', EFFORTS[arg], true);
+        return this.setEffort(arg, true);
       }
       case 'thinking':
         this.renderer.showThinking = arg ? arg === 'on' : !this.renderer.showThinking;
