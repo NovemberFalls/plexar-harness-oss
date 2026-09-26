@@ -172,7 +172,7 @@
     - id: plexar-browser-playwright
       name: '@plexar/dsh-plexar/browser-bridge'
       config:
-        connectTimeoutMs: 20000
+        connectTimeoutMs: 60000
         extensionId: cnfgenfphpnhddlefhminclbbjdgkbbd
         headless: !!js process.env.PLEXAR_BROWSER_HEADLESS === '1'
 
