@@ -1,18 +1,26 @@
 /**
- * Host update service for a git-checkout Plexar install.
+ * Host update service for a Plexar install, git checkout or installed copy.
  *
- * Mirrors `plexar-harness update` (cli/update.mjs): refuse a checkout with uncommitted tracked
- * changes, `git pull --ff-only`, `pnpm install`, then build the Plexar bundle. The periodic
- * background check compares local HEAD against the tracked branch's tip on `origin` via
- * `git ls-remote`, the same approach and timeout `cli/update.mjs` uses for its own background
+ * In a git checkout, mirrors `plexar-harness update` (cli/update.mjs): refuse a checkout with
+ * uncommitted tracked changes, `git pull --ff-only`, `pnpm install`, then build the Plexar bundle.
+ * The periodic background check compares local HEAD against the tracked branch's tip on `origin`
+ * via `git ls-remote`, the same approach and timeout `cli/update.mjs` uses for its own background
  * check; the two are duplicated in source rather than sharing a helper because the CLI's launch
  * path (plain Node, no bundler) and this plugin's build (typert-generated, tsdown-bundled) resolve
  * modules differently, and the CLI's behavior must stay byte-for-byte unchanged.
+ *
+ * An installed copy (the Windows installer's runtime: no `.git`) has no `origin` to query, so the
+ * background check instead fetches the release manifest ({@link Config.releaseManifestUrl}) and
+ * compares its `version` against the local `packages/bundle/plexar/package.json` version; any
+ * failure (offline, non-200, invalid JSON, timeout) reports `'current'`, never an error. `apply()`
+ * on an installed copy does not touch git or pnpm; it reports `'failed'` with guidance to use the
+ * desktop app's own updater or the installer download page.
  * @module @plexar/dsh-plexar/update
  */
 
 import { spawn } from 'node:child_process'
-import { dirname, resolve } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -30,6 +38,75 @@ const REMOTE_CHECK_TIMEOUT_MS = 5000
 
 /** Default interval between periodic background update checks, in milliseconds (one hour). */
 const DEFAULT_CHECK_INTERVAL_MS = 3600000
+
+/** Default release manifest URL for an installed copy's background check, matching the desktop app's Tauri updater feed. */
+const DEFAULT_RELEASE_MANIFEST_URL = 'https://downloads.plexar.tech/harness/latest.json'
+
+/** Timeout for fetching the release manifest, matching {@link REMOTE_CHECK_TIMEOUT_MS}'s git bound. */
+const MANIFEST_FETCH_TIMEOUT_MS = 5000
+
+/** Whether `root` is a git checkout (has the git plumbing this service's checkout path needs). */
+function isCheckout(root: string): boolean {
+  return existsSync(join(root, '.git'))
+}
+
+/**
+ * The manifest URL to fetch: `PLEXAR_RELEASE_MANIFEST` overrides the configured value.
+ * @param configured - {@link Config.releaseManifestUrl}, already defaulted by schemastery.
+ */
+function resolvedManifestUrl(configured: string): string {
+  return process.env['PLEXAR_RELEASE_MANIFEST'] ?? configured
+}
+
+/**
+ * Compares two `major.minor.patch` semver strings.
+ * @returns negative when `a` < `b`, positive when `a` > `b`, zero when equal, or undefined when
+ * either string does not start with a parseable `major.minor.patch` prefix.
+ */
+export function compareSemver(a: string, b: string): number | undefined {
+  const pattern = /^(\d+)\.(\d+)\.(\d+)/
+  const left = pattern.exec(a)
+  const right = pattern.exec(b)
+  if (left === null || right === null) return undefined
+  for (let i = 1; i <= 3; i++) {
+    const diff = Number(left[i]) - Number(right[i])
+    if (diff !== 0) return diff
+  }
+  return 0
+}
+
+/**
+ * Fetches the release manifest and returns its `version` field, bounded by `timeoutMs`.
+ * @returns the version, or undefined on any failure: offline, non-200, invalid JSON, or timeout.
+ */
+async function fetchManifestVersion(url: string, timeoutMs: number): Promise<string | undefined> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => { controller.abort() }, timeoutMs)
+  try {
+    const response = await fetch(url, { signal: controller.signal })
+    if (!response.ok) return undefined
+    const parsed: unknown = await response.json()
+    const version = typeof parsed === 'object' && parsed !== null ? (parsed as { version?: unknown }).version : undefined
+    return typeof version === 'string' ? version : undefined
+  } catch (error) {
+    // Offline, DNS failure, non-JSON body, or the abort from the timeout: no notice, never an error.
+    void error
+    return undefined
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** The local Plexar version of an installed copy, read directly from disk (no git needed). */
+function localManifestVersion(root: string): string | undefined {
+  try {
+    return versionOf(readFileSync(join(root, VERSION_MANIFEST), 'utf8'))
+  } catch (error) {
+    // A runtime missing its own manifest has no readable version; the notice then shows none.
+    void error
+    return undefined
+  }
+}
 
 /** The checkout root this service tracks, matching `cli/acp.mjs`'s `harnessRoot()`. */
 function harnessRoot(): string {
@@ -64,6 +141,11 @@ export interface UpdateStatus {
 export interface Config {
   /** Interval between periodic background update checks, in milliseconds (default 3600000). */
   readonly checkIntervalMs?: number
+  /**
+   * Release manifest URL an installed copy (no `.git`) polls instead of `git ls-remote`, matching
+   * the desktop app's Tauri updater feed by default. `PLEXAR_RELEASE_MANIFEST` overrides it.
+   */
+  readonly releaseManifestUrl?: string
 }
 
 /** Run one git subcommand against the checkout root; returns trimmed stdout, or undefined on a nonzero exit. */
@@ -161,9 +243,11 @@ export class PlexarUpdate extends TypertRemoteService {
 
   static Config: z<Config> = z.object({
     checkIntervalMs: z.natural().min(1).default(DEFAULT_CHECK_INTERVAL_MS),
+    releaseManifestUrl: z.string().default(DEFAULT_RELEASE_MANIFEST_URL),
   })
 
   private readonly root: string
+  private readonly manifestUrl: string
   private current: UpdateStatus = { state: 'current' }
   /** The single in-flight `apply()` run, if any; a concurrent call coalesces onto it rather than
    * starting a second `git pull`/`pnpm install`/build run, since two overlapping runs would race
@@ -178,6 +262,7 @@ export class PlexarUpdate extends TypertRemoteService {
     super(ctx, 'plexarUpdate', { namespace: 'plexarUpdate' })
     const resolved = config as Required<Config>
     this.root = harnessRoot()
+    this.manifestUrl = resolvedManifestUrl(resolved.releaseManifestUrl)
     // Background check on load, never blocking it; then re-check on the configured interval.
     void this.refresh()
     ctx.effect(() => {
@@ -192,8 +277,12 @@ export class PlexarUpdate extends TypertRemoteService {
     this.current = await this.computeStatus()
   }
 
-  /** Compare local HEAD with the tracked branch's tip on `origin`. */
+  /**
+   * Compare local HEAD with the tracked branch's tip on `origin` in a checkout, or the local and
+   * release-manifest versions in an installed copy.
+   */
   private async computeStatus(): Promise<UpdateStatus> {
+    if (!isCheckout(this.root)) return this.computeManifestStatus()
     const branch = await runGit(this.root, ['rev-parse', '--abbrev-ref', 'HEAD'])
     if (branch === undefined || branch === 'HEAD') return { state: 'current', checkedAt: Date.now() }
     const head = await runGit(this.root, ['rev-parse', 'HEAD'])
@@ -210,6 +299,19 @@ export class PlexarUpdate extends TypertRemoteService {
       ...localVersion === undefined ? {} : { localVersion },
       ...await remoteVersion(this.root, branch, remote).then(version => version === undefined ? {} : { remoteVersion: version }),
     }
+  }
+
+  /**
+   * Compare the local `packages/bundle/plexar/package.json` version with the release manifest's
+   * `version`. Any failure (offline, non-200, invalid JSON, timeout) reports `'current'`.
+   */
+  private async computeManifestStatus(): Promise<UpdateStatus> {
+    const localVersion = localManifestVersion(this.root)
+    const remoteVersion = await fetchManifestVersion(this.manifestUrl, MANIFEST_FETCH_TIMEOUT_MS)
+    if (localVersion === undefined || remoteVersion === undefined) return { state: 'current', checkedAt: Date.now() }
+    const cmp = compareSemver(remoteVersion, localVersion)
+    if (cmp === undefined || cmp <= 0) return { state: 'current', localVersion, checkedAt: Date.now() }
+    return { state: 'available', localVersion, remoteVersion, checkedAt: Date.now() }
   }
 
   /**
@@ -239,6 +341,15 @@ export class PlexarUpdate extends TypertRemoteService {
   /** The body of one `apply()` run. */
   private async runApply(): Promise<UpdateStatus> {
     this.current = { ...this.current, state: 'updating' }
+    if (!isCheckout(this.root)) {
+      this.current = {
+        ...this.current,
+        state: 'failed',
+        error: 'This is an installed copy; the desktop app installs updates itself on launch, '
+          + 'or download the latest installer from https://harness.plexar.tech',
+      }
+      return this.current
+    }
     try {
       const dirty = await runGit(this.root, ['status', '--porcelain', '--untracked-files=no'])
       if (dirty !== undefined && dirty.length > 0) {

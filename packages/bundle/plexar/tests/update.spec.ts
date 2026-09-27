@@ -1,6 +1,9 @@
-/** Host update status/apply state machine: mocked git/pnpm, no network or real subprocesses. */
+/** Host update status/apply state machine: mocked git/pnpm/fetch, no network or real subprocesses. */
 
 import { EventEmitter } from 'node:events'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -206,5 +209,101 @@ describe('PlexarUpdate', () => {
     } finally {
       delete process.env['PLEXAR_DESKTOP']
     }
+  })
+})
+
+describe('PlexarUpdate on an installed copy (no .git)', () => {
+  let root: Context
+  let installedRoot: string
+  let fetchMock: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    root = new Context()
+    installedRoot = mkdtempSync(join(tmpdir(), 'plexar-update-'))
+    mkdirSync(join(installedRoot, 'packages', 'bundle', 'plexar'), { recursive: true })
+    writeFileSync(
+      join(installedRoot, 'packages', 'bundle', 'plexar', 'package.json'),
+      JSON.stringify({ version: '0.1.0' }),
+    )
+    process.env['PLEXAR_HARNESS_ROOT'] = installedRoot
+    fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    vi.mocked(childProcess.spawn).mockImplementation(() => {
+      throw new Error('installed copy must not spawn git/pnpm')
+    })
+  })
+
+  afterEach(async () => {
+    await root.fiber.dispose()
+    delete process.env['PLEXAR_HARNESS_ROOT']
+    rmSync(installedRoot, { recursive: true, force: true })
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  async function loadInstalled(): Promise<import('../src/update.ts').PlexarUpdate> {
+    const { PlexarUpdate } = await import('../src/update.ts')
+    const service = new PlexarUpdate(root, { checkIntervalMs: 3600000 })
+    for (let i = 0; i < 10; i++) await Promise.resolve()
+    return service
+  }
+
+  it('reports available when the manifest version is newer', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ version: '0.2.0' }) })
+    const service = await loadInstalled()
+    expect(await service.status()).toMatchObject({ state: 'available', localVersion: '0.1.0', remoteVersion: '0.2.0' })
+  })
+
+  it('reports current when the manifest version is the same', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ version: '0.1.0' }) })
+    const service = await loadInstalled()
+    expect(await service.status()).toMatchObject({ state: 'current' })
+  })
+
+  it('reports current when the manifest version is older', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ version: '0.0.9' }) })
+    const service = await loadInstalled()
+    expect(await service.status()).toMatchObject({ state: 'current' })
+  })
+
+  it('reports current on a 404', async () => {
+    fetchMock.mockResolvedValue({ ok: false, json: async () => ({}) })
+    const service = await loadInstalled()
+    expect(await service.status()).toMatchObject({ state: 'current' })
+  })
+
+  it('reports current when offline (fetch rejects)', async () => {
+    fetchMock.mockRejectedValue(new Error('getaddrinfo ENOTFOUND'))
+    const service = await loadInstalled()
+    expect(await service.status()).toMatchObject({ state: 'current' })
+  })
+
+  it('reports current on invalid JSON', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => { throw new Error('not json') } })
+    const service = await loadInstalled()
+    expect(await service.status()).toMatchObject({ state: 'current' })
+  })
+
+  it('honours the fetch timeout: an unresolved fetch aborts and reports current', async () => {
+    vi.useFakeTimers()
+    try {
+      fetchMock.mockImplementation((_url: string, options: { signal: AbortSignal }) => new Promise((_resolvePromise, reject) => {
+        options.signal.addEventListener('abort', () => { reject(new Error('aborted')) })
+      }))
+      const { PlexarUpdate } = await import('../src/update.ts')
+      const service = new PlexarUpdate(root, { checkIntervalMs: 3600000 })
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(await service.status()).toMatchObject({ state: 'current' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('apply() fails with installer guidance instead of running git/pnpm', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ version: '0.1.0' }) })
+    const service = await loadInstalled()
+    const result = await service.apply()
+    expect(result.state).toBe('failed')
+    expect(result.error).toContain('https://harness.plexar.tech')
   })
 })

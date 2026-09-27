@@ -39,6 +39,16 @@ skills, plan mode, compaction, subagents, MCP, web fetch.
 `git fetch upstream && git rebase upstream/main` — this bundle lives only in
 `packages/bundle/plexar/`, which upstream never touches.
 
+## Updates
+
+In a git checkout, the CLI's launch notice and Settings' `plexarUpdate` Remote (`src/update.ts`)
+check `origin` via `git ls-remote`. An installed copy (the Windows installer's runtime, no `.git`)
+has no `origin`, so both instead poll the release manifest (`PLEXAR_RELEASE_MANIFEST`, default
+`https://downloads.plexar.tech/harness/latest.json`) and compare its `version` against the local
+`package.json` version; any failure (offline, non-200, invalid JSON, timeout) means no notice. On
+an installed copy, `plexar-harness update` and `apply()` never run git or pnpm — they point at the
+desktop app's own updater or `https://harness.plexar.tech` instead.
+
 ## Gotchas (measured 2026-09-22)
 
 - **Node ≥ 22.19 or 24.** The CLI entry guards on `import.meta.main`; older Node exits 0
