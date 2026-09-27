@@ -5,8 +5,12 @@
 //! token in it signs the webview in). When the Host exits before printing a URL, the loading page
 //! shows its last stderr line. Closing the app stops the Host and its child processes.
 //!
-//! The harness checkout is `PLEXAR_HARNESS_ROOT`, else the checkout this app was built from. Node
-//! comes from PATH. `PLEXAR_HARNESS_KEY` and the other rig variables pass through. The Host is
+//! The harness is `PLEXAR_HARNESS_ROOT`, else the runtime the installer staged under the resource
+//! directory, else the checkout this app was built from; Node is the staged `node.exe` when present,
+//! else `node` on PATH. An installed copy creates or refreshes the Plexar profiles
+//! (`cli/setup.mjs profiles`) before the Host starts, and checks the update endpoint in
+//! `tauri.conf.json` once per launch: a failed check is logged to stderr only, and an available
+//! update is installed only after the person accepts the dialog. `PLEXAR_HARNESS_KEY` and the other rig variables pass through. The Host is
 //! spawned with `PLEXAR_DESKTOP=1` so its `plexarUpdate.restart()` Remote method is available.
 //!
 //! When the Host process exits with code 75, that is a restart request (`plexarUpdate.restart()`
@@ -169,6 +173,17 @@ fn harness_root_with(resource_dir: Option<&std::path::Path>) -> PathBuf {
 /// unit tests and in the (unreachable at runtime) case Tauri fails to resolve a resource directory.
 static RESOURCE_DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
 
+/// Strips the Windows verbatim prefix (`\\?\`) from a drive path. Tauri returns `resource_dir()` in
+/// that form; Node resolves a `\\?\C:\...` script path to a different string than the module's own
+/// `import.meta.url`, so the CLI's entry-point check fails and it exits 0 without doing anything.
+fn without_verbatim_prefix(path: &std::path::Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if !rest.starts_with(r"UNC\") => PathBuf::from(rest),
+        _ => path.to_path_buf(),
+    }
+}
+
 fn resource_dir() -> Option<PathBuf> {
     RESOURCE_DIR.get().cloned().flatten()
 }
@@ -187,6 +202,64 @@ fn node_command_with(resource_dir: Option<&std::path::Path>) -> PathBuf {
         }
     }
     PathBuf::from("node")
+}
+
+/// True when the harness resolves to the runtime staged under `resource_dir` (the installed case).
+fn installed_runtime() -> bool {
+    std::env::var_os("PLEXAR_HARNESS_ROOT").is_none()
+        && resource_dir().is_some_and(|dir| dir.join(STAGED_HARNESS_DIR).is_dir())
+}
+
+/// Runs `node setup.mjs profiles` from the installed runtime, so every Plexar profile exists and
+/// links this installation before the Host starts (idempotent; see `cli/setup.mjs`).
+fn ensure_installed_profiles() -> Result<(), String> {
+    let setup = harness_root().join("packages/bundle/plexar/cli/setup.mjs");
+    let mut command = Command::new(node_command_with(resource_dir().as_deref()));
+    command.arg(&setup).arg("profiles").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    let output = command.output().map_err(|e| format!("could not set up the Plexar profiles ({e})"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    Err(stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("could not set up the Plexar profiles").to_string())
+}
+
+/// Checks the updater endpoint once. Every failure (no network, no `latest.json` published yet, a
+/// bad signature) is logged to stderr and otherwise ignored. When a newer signed release exists,
+/// a dialog asks first; on yes the installer is downloaded and verified, the Host is stopped, and
+/// the NSIS installer takes over (it relaunches the app).
+fn check_for_update(app: &tauri::AppHandle) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+    use tauri_plugin_updater::UpdaterExt;
+
+    let result: Result<(), String> = tauri::async_runtime::block_on(async {
+        let updater = app.updater().map_err(|e| e.to_string())?;
+        let Some(update) = updater.check().await.map_err(|e| e.to_string())? else {
+            return Ok(());
+        };
+        let accepted = app
+            .dialog()
+            .message(format!("Plexar Harness {} is available. Restart now to update?", update.version))
+            .title("Plexar Harness update")
+            .buttons(MessageDialogButtons::OkCancelCustom("Restart now".to_string(), "Later".to_string()))
+            .blocking_show();
+        if !accepted {
+            return Ok(());
+        }
+        // download() verifies the minisign signature against plugins.updater.pubkey.
+        let bytes = update.download(|_, _| {}, || {}).await.map_err(|e| format!("download or signature check failed: {e}"))?;
+        stop_host(&app.state::<HostState>());
+        update.install(bytes).map_err(|e| format!("install failed: {e}"))?;
+        app.restart();
+    });
+    if let Err(message) = result {
+        eprintln!("plexar-desktop: update check skipped: {message}");
+    }
 }
 
 /// The loading page polls this until the window navigates away, an error appears, or the
@@ -485,6 +558,7 @@ fn start_host(app: &tauri::AppHandle, state: &HostState, key: String) -> Result<
 
             // Any other exit code before navigation is a startup failure; after navigation the
             // Host simply stopped and today's loading-page error path does not apply.
+            eprintln!("plexar-desktop: Host exited ({:?}): {last_err}", exit_status.code());
             if !navigated {
                 let message = last_err
                     .strip_prefix("plexar-harness: ")
@@ -526,6 +600,7 @@ fn stop_host(state: &HostState) {
 /// place); a network failure starts the Host anyway (offline tolerance).
 fn start_at_launch(app: &tauri::AppHandle, state: &HostState) {
     let Some(key) = resolve_startup_key() else {
+        eprintln!("plexar-desktop: no stored key; showing the sign-in card");
         state.status.lock().unwrap().needs_signin = Some(None);
         return;
     };
@@ -543,10 +618,12 @@ fn start_at_launch(app: &tauri::AppHandle, state: &HostState) {
     match outcome {
         Ok(key) => {
             if let Err(message) = start_host(app, state, key) {
+                eprintln!("plexar-desktop: {message}");
                 state.status.lock().unwrap().error = Some(message);
             }
         }
         Err(message) => {
+            eprintln!("plexar-desktop: sign-in needed: {message}");
             state.status.lock().unwrap().needs_signin = Some(Some(message));
         }
     }
@@ -554,13 +631,8 @@ fn start_at_launch(app: &tauri::AppHandle, state: &HostState) {
 
 fn main() {
     tauri::Builder::default()
-        .setup(|app| {
-            // `resource_dir()` needs the app handle, so it is resolved once here (before
-            // `start_at_launch`'s own `.setup` closure runs, since builder hooks fire in the order
-            // added) rather than at each `harness_root()`/`node_command_with()` call.
-            let _ = RESOURCE_DIR.set(app.path().resource_dir().ok());
-            Ok(())
-        })
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .manage(HostState {
             child_pid: Arc::new(Mutex::new(None)),
             shutting_down: Arc::new(AtomicBool::new(false)),
@@ -576,10 +648,28 @@ fn main() {
             sign_in_code,
             sign_out
         ])
+        // One `setup` hook: a second `.setup` call replaces the first instead of adding to it.
         .setup(|app| {
+            // `resource_dir()` needs the app handle, so it is resolved once here rather than at
+            // each `harness_root()`/`node_command_with()` call.
+            let _ = RESOURCE_DIR.set(app.path().resource_dir().ok().map(|dir| without_verbatim_prefix(&dir)));
+            // Off the main thread: profile setup, the sign-in check and the update check can each
+            // take seconds, and the window must stay responsive meanwhile.
             let handle = app.handle().clone();
-            let state = app.state::<HostState>();
-            start_at_launch(&handle, &state);
+            thread::spawn(move || {
+                let installed = installed_runtime();
+                let state = handle.state::<HostState>();
+                match if installed { ensure_installed_profiles() } else { Ok(()) } {
+                    Ok(()) => start_at_launch(&handle, &state),
+                    Err(message) => {
+                        eprintln!("plexar-desktop: profile setup failed: {message}");
+                        state.status.lock().unwrap().error = Some(message);
+                    }
+                }
+                if installed {
+                    check_for_update(&handle);
+                }
+            });
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -594,6 +684,14 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn without_verbatim_prefix_strips_drive_paths_only() {
+        use std::path::Path;
+        assert_eq!(without_verbatim_prefix(Path::new(r"\\?\C:\Apps\Plexar")), PathBuf::from(r"C:\Apps\Plexar"));
+        assert_eq!(without_verbatim_prefix(Path::new(r"\\?\UNC\srv\share")), PathBuf::from(r"\\?\UNC\srv\share"));
+        assert_eq!(without_verbatim_prefix(Path::new(r"C:\Apps")), PathBuf::from(r"C:\Apps"));
+    }
 
     #[test]
     fn host_exit_action_75_is_restart() {

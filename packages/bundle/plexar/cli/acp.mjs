@@ -4,6 +4,7 @@
  */
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -12,6 +13,20 @@ export const PROTOCOL_VERSION = 1;
 /** Harness checkout that runs the profile: `PLEXAR_HARNESS_ROOT`, else the checkout this file lives in. */
 export function harnessRoot() {
   return process.env.PLEXAR_HARNESS_ROOT ?? resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
+}
+
+/**
+ * Node arguments and env that start the `dsh` CLI of `root`: the source entry under the checkout's
+ * tsx loader when `apps/cli/src/bin.ts` exists (a checkout), else the built `apps/cli/lib/bin.js`
+ * under plain Node (the installed runtime, which ships no sources or tsx).
+ * @param {string} root - harness checkout or installed runtime, from {@link harnessRoot}.
+ * @returns {{args: string[], env: Record<string, string>}} arguments before the dsh arguments, and env additions.
+ */
+export function dshEntry(root) {
+  const source = join(root, 'apps/cli/src/bin.ts');
+  if (!existsSync(source)) return { args: [join(root, 'apps/cli/lib/bin.js')], env: {} };
+  const loader = pathToFileURL(join(root, 'node_modules/tsx/dist/esm/index.mjs')).href;
+  return { args: ['--import', loader, source], env: { TSX_TSCONFIG_PATH: join(root, 'tsconfig.json') } };
 }
 
 /**
@@ -48,11 +63,10 @@ export class HarnessRuntime extends EventEmitter {
 
   /** Spawn the profile and run `initialize`. @returns {Promise<object>} the agent's initialize result */
   async start() {
-    const root = harnessRoot();
-    const loader = pathToFileURL(join(root, 'node_modules/tsx/dist/esm/index.mjs')).href;
-    this.child = spawn(process.execPath, ['--import', loader, join(root, 'apps/cli/src/bin.ts'), '--profile', this.profile], {
+    const entry = dshEntry(harnessRoot());
+    this.child = spawn(process.execPath, [...entry.args, '--profile', this.profile], {
       cwd: this.workspace,
-      env: { ...process.env, TSX_TSCONFIG_PATH: join(root, 'tsconfig.json'), ...this.env },
+      env: { ...process.env, ...entry.env, ...this.env },
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });

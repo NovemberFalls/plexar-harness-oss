@@ -16,14 +16,12 @@ cargo build --release  # release build, no console window
 
 The checkout the app runs is `PLEXAR_HARNESS_ROOT`, else the checkout it was built from. Sessions start in the user's home folder; the Web UI's workspace picker chooses the project.
 
+## Installer
+
+`powershell -File build.ps1` builds the Windows installer with a bundled Node and runtime, signs it for the updater and writes `latest.json`; [`INSTALLER.md`](INSTALLER.md) covers the layout, first-run profile setup, PATH, and publishing.
+
 ## Known limits
 
-- Built from a checkout, the app still uses the checkout's `packages/bundle/plexar` and the `node` on
-  `PATH` (dev/source-launch case). `scripts/plexar-release/stage-windows-bundle.mjs` stages a built
-  runtime plus a pinned Node into `src-tauri/plexar-runtime/`, which `tauri build`'s NSIS target then
-  packages as an installer resource; `harness_root()`/`spawn_host_process` in `main.rs` prefer that
-  staged runtime when present. See [`INSTALLER.md`](INSTALLER.md) for the full design and the open
-  questions (update-host URL, updater signing key, code signing) still blocking auto-update.
-- No auto-update yet: `tauri-plugin-updater` is not wired in until those questions are answered
-  (`INSTALLER.md` "Needs Len").
+- Built with `cargo build` from a checkout, the app uses the checkout's `packages/bundle/plexar` and the `node` on `PATH`; only an installer build ships its own runtime and checks for updates.
+- The installer is not Authenticode-signed, so SmartScreen warns on first run.
 - The window loads the Host over loopback HTTP; there is no custom protocol like the Electron shell's `dsh-app://`.

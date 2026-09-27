@@ -17,8 +17,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { harnessRoot } from './acp.mjs';
+import { dshEntry, harnessRoot } from './acp.mjs';
+import { setupProfiles } from './setup.mjs';
 
 export const EXIT = {
   node_too_old: 10,
@@ -35,14 +35,10 @@ function fail(code, sentence) {
   process.exit(EXIT[code]);
 }
 
-/** Argv and env that run the harness CLI from source under its own tsx loader, whatever the caller's cwd. */
+/** Argv and env that run the harness CLI (source in a checkout, built when installed), whatever the caller's cwd. */
 export function dshCommand(args) {
-  const root = harnessRoot();
-  const loader = pathToFileURL(join(root, 'node_modules/tsx/dist/esm/index.mjs')).href;
-  return {
-    argv: [process.execPath, '--import', loader, join(root, 'apps/cli/src/bin.ts'), ...args],
-    env: { ...process.env, TSX_TSCONFIG_PATH: join(root, 'tsconfig.json') },
-  };
+  const entry = dshEntry(harnessRoot());
+  return { argv: [process.execPath, ...entry.args, ...args], env: { ...process.env, ...entry.env } };
 }
 
 /** Create the plexar-acp profile the way `profiles/install.ps1` does, when it does not exist yet. */
@@ -51,6 +47,7 @@ function ensureProfile() {
   const dir = join(home, 'profiles', PROFILE);
   if (existsSync(join(dir, 'cordis.patch.yml'))) return;
   const root = harnessRoot();
+  if (!existsSync(join(root, 'apps/cli/src/bin.ts'))) return installedProfiles();
   const run = (args) => {
     const { argv, env } = dshCommand(args);
     const r = spawnSync(argv[0], argv.slice(1), { env, encoding: 'utf8', windowsHide: true });
@@ -59,6 +56,15 @@ function ensureProfile() {
   if (!existsSync(dir)) run(['--profile', PROFILE, '--from-default-profile', 'acp', '--dump-default-config']);
   run(['plugin', '--profile', PROFILE, 'add', `link:${join(root, 'packages/bundle/plexar').replaceAll('\\', '/')}`]);
   copyFileSync(join(root, 'packages/bundle/plexar/profiles', `${PROFILE}.patch.yml`), join(dir, 'cordis.patch.yml'));
+}
+
+/** An installed runtime has no pnpm: create every Plexar profile with `setup.mjs` instead. */
+function installedProfiles() {
+  try {
+    setupProfiles();
+  } catch (error) {
+    fail('profile_install_failed', error.message);
+  }
 }
 
 async function preflight(key) {
@@ -106,6 +112,7 @@ export function launchWeb(argv) {
   }
   if (!process.env.PLEXAR_HARNESS_KEY) fail('key_missing', 'PLEXAR_HARNESS_KEY is not set; request a Plexar Harness key from your Plexar admin');
   const home = process.env.DSH_HOME ?? join(homedir(), '.dsh');
+  if (!existsSync(join(home, 'profiles', 'plexar-web', 'cordis.patch.yml')) && !existsSync(join(harnessRoot(), 'apps/cli/src/bin.ts'))) installedProfiles();
   if (!existsSync(join(home, 'profiles', 'plexar-web', 'cordis.patch.yml'))) {
     fail('profile_install_failed', 'the plexar-web profile is not installed; run packages/bundle/plexar/profiles/install.ps1');
   }

@@ -17,6 +17,8 @@ ureq = { version = "3", default-features = false, features = ["rustls", "gzip", 
 sha2 = "0.10"
 base64 = "0.22"
 ring = "0.17"
+tauri-plugin-updater = "2"
+tauri-plugin-dialog = "2"
 
 [profile.release]
 strip = true
