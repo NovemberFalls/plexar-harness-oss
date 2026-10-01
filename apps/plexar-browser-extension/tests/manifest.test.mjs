@@ -31,7 +31,7 @@ test('dist/manifest.json has the expected identity fields', async () => {
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
 
   assert.equal(manifest.name, 'Plexar Browser Bridge');
-  assert.equal(manifest.version, '0.1.0');
+  assert.equal(manifest.version, '0.2.0');
   assert.deepEqual(
       [...manifest.permissions].sort(),
       ['activeTab', 'debugger', 'tabGroups', 'tabs'].sort(),

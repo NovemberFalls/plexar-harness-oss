@@ -1,7 +1,7 @@
 {
   "name": "@plexar/browser-bridge",
   "description": "Plexar Browser Bridge: a Chrome/Edge extension so Plexar Harness can work in the person's own Chrome tabs and logins.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
