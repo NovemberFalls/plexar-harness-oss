@@ -84,7 +84,18 @@ export class ConnectedTabGroup {
 
   onclose?: () => void
 
-  constructor(connection: RelayConnection, selectedTab: chrome.tabs.Tab, clientName: string | undefined, groupStyle: GroupStyle, isTabReserved: (tabId: number) => boolean) {
+  // `connectPageTabId`: the connect page's own tab when it became the client's first tab. The client opened it, so it
+  // closes with the connection even if the client never drove it (a Session that never used the browser).
+  constructor(
+    connection: RelayConnection,
+    selectedTab: chrome.tabs.Tab,
+    clientName: string | undefined,
+    groupStyle: GroupStyle,
+    isTabReserved: (tabId: number) => boolean,
+    connectPageTabId?: number,
+  ) {
+    if (connectPageTabId !== undefined)
+      this._agentTabIds.add(connectPageTabId)
     this.clientName = clientName
     this.groupStyle = groupStyle
     this._isTabReserved = isTabReserved

@@ -112,7 +112,7 @@ class PlexarBrowserBridge {
 
       const id = ++this._lastConnectionId
       const taken = [...this._connections.values()].map(group => group.groupStyle)
-      const group = new ConnectedTabGroup(connection, tab, clientName, uniqueGroupStyle(clientName, taken), tabId => this._pendingConnections.has(tabId))
+      const group = new ConnectedTabGroup(connection, tab, clientName, uniqueGroupStyle(clientName, taken), tabId => this._pendingConnections.has(tabId), tab.id === selectorTabId ? tab.id : undefined)
       group.onclose = () => this._connections.delete(id)
       this._connections.set(id, group)
 
