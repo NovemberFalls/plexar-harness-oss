@@ -132,11 +132,14 @@ export function useMyChromeOn(forms: readonly { ns: string; value: unknown }[] |
  * @param config - the resolved plugin configuration.
  */
 export function apply(ctx: Context, config: Config): void {
-  const launch = playwrightMcpLaunch({ mode: 'launch', headless: config.headless })
+  // PLEXAR_UNATTENDED (set by `plexar-harness -p`): never attach to the person's Chrome, and keep
+  // the launched browser hidden. Each attach opens a connect tab that outlives the run.
+  const unattended = process.env.PLEXAR_UNATTENDED === '1'
+  const launch = playwrightMcpLaunch({ mode: 'launch', headless: config.headless || unattended })
   let hinted = false
   const prepare = async (_agent: unknown, signal: AbortSignal): Promise<SessionMcpLaunch> => {
     const choice = await chooseBrowser({
-      useMyChrome: useMyChromeOn(ctx.get('settings')?.describe()),
+      useMyChrome: !unattended && useMyChromeOn(ctx.get('settings')?.describe()),
       timeoutMs: config.connectTimeoutMs,
       signal,
       installedExtensionId: () => config.extensionIds.find(id => extensionInstalled(id)),

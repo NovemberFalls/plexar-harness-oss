@@ -164,6 +164,9 @@ function parseCli() {
     throw new Error(`--effort must be one of ${Object.keys(EFFORTS).join(', ')}`);
   }
   if (values['read-only']) values.mode = 'ask';
+  // One unattended turn (a framework worker, a script): nobody is at the person's Chrome to
+  // see its connect tab, so the browser bridge launches its own headless browser instead.
+  if (values.print) process.env.PLEXAR_UNATTENDED = '1';
   if (values.mode !== undefined && !MODES.some((m) => m.id === values.mode)) {
     throw new Error(`--mode must be one of ${MODES.map((m) => m.id).join(', ')}`);
   }
