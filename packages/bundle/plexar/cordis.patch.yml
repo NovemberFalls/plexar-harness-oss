@@ -30,10 +30,10 @@
           (() => {
             const known = {
               'Qwen/Qwen3.6-35B-A3B': {
-                name: 'Qwen3.6 35B', input: ['text', 'image'], contextWindow: 131072, maxTokens: 16384,
+                name: 'Qwen3.6 35B', input: ['text', 'image'], contextWindow: 262144, maxTokens: 65536,
                 compat: { thinkingFormat: 'qwen-chat-template' }, reasoningEfforts: { off: null, high: 'high' },
               },
-              'prism-ml/Ternary-Bonsai-2-27B': { name: 'Bonsai 2 27B', input: ['text', 'image'], contextWindow: 131072, maxTokens: 16384 },
+              'prism-ml/Ternary-Bonsai-2-27B': { name: 'Bonsai 2 27B', input: ['text', 'image'], contextWindow: 131072, maxTokens: 32768 },
             };
             const fromTable = id => ({ id, ...known[id] });
             let served;
@@ -52,7 +52,8 @@
                 name: m.name ?? k.name ?? m.id,
                 input: Array.isArray(m.input) ? m.input : k.input ?? ['text'],
                 contextWindow: m.context_window ?? k.contextWindow ?? 131072,
-                maxTokens: m.max_output_tokens ?? k.maxTokens ?? 16384,
+                // Without a served or known limit, a reply may use a quarter of the window (thinking included).
+                maxTokens: m.max_output_tokens ?? k.maxTokens ?? Math.floor((m.context_window ?? k.contextWindow ?? 131072) / 4),
                 ...k.compat ? { compat: k.compat } : {},
                 ...efforts ? { reasoningEfforts: efforts } : {},
               };
