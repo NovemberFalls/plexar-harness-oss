@@ -264,6 +264,7 @@ export class App {
       if (!text) throw new Error('-p needs a prompt argument or stdin');
       const result = await this.turn(text);
       await this.shutdown();
+      if (result.stopReason === 'max_tokens') process.stderr.write('plexar-harness: the model reply hit its output-token limit (reasoning counts toward it); the turn stopped unfinished\n');
       process.exitCode = result.stopReason === 'end_turn' ? 0 : 1;
       return;
     }
