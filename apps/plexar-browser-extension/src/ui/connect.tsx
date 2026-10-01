@@ -109,16 +109,12 @@ const ConnectApp: React.FC = () => {
       if (response?.success) {
         setStatus({ type: 'connected', message: `"${clientInfo}" is working in this tab. Your other tabs are not shared.` })
       } else {
-        setStatus({
-          type: 'error',
-          message: response?.error || `"${clientInfo}" failed to connect.`,
-        })
+        // Plexar change: the client gave up or exited before the connection; its connect page closes with it.
+        window.close()
       }
-    } catch (e) {
-      setStatus({
-        type: 'error',
-        message: `"${clientInfo}" failed to connect: ${e}`,
-      })
+    } catch {
+      // The background worker could not reach the client's relay; the same applies.
+      window.close()
     }
   }, [])
 

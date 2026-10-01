@@ -16,19 +16,24 @@
 
 // Forked from microsoft/playwright@b9a34ac7783a1b6c2e1dfff0c08ac744c048fa59 packages/playwright-core/src/tools/mcp/cdpRelay.ts.
 // Plexar changes: the connect page belongs to the configured Plexar Browser Bridge extension; the server listens on
-// 127.0.0.1 only; each relay's /cdp and /extension paths end in a fresh 256-bit random token; /extension accepts
+// 127.0.0.1 only; each /cdp and /extension path ends in a fresh 256-bit random token; /extension accepts
 // only the configured extension origin and /cdp refuses any browser-page origin; the /extension token admits one handshake and
 // expires when the connect wait ends; the extension wait takes an explicit
-// timeout and reports a miss instead of throwing; the browser opener is injected. The relay<->extension wire
+// timeout and reports a miss instead of throwing; the browser opener is injected; one extension connection serves
+// many CDP clients, each owning its own tabs. The relay<->extension wire
 // protocol (connect URL params mcpRelayUrl, client, protocolVersion, token; protocol v2 messages) is unchanged.
 // CDP params and results are untyped JSON relayed between Playwright and the extension, so they stay `any`.
 
 /**
- * WebSocket server that bridges a Playwright CDP client and the Plexar Browser Bridge extension.
+ * WebSocket server that bridges Playwright CDP clients and one Plexar Browser Bridge extension connection.
  *
- * Endpoints (both on 127.0.0.1, both ending in this relay's random token):
- * - /cdp/<token> - full CDP interface for Playwright
+ * Endpoints (all on 127.0.0.1, each ending in its own random token):
+ * - /cdp/<token> - full CDP interface for one Playwright client, created by `addClient`; single use
  * - /extension/<token> - extension connection; single use, and expired once the connect wait ends
+ *
+ * Every tab the extension reports belongs to one client: a tab the client created, a popup of a tab it owns, or
+ * otherwise (the connect page's tab, a tab the person dragged into the group) the oldest connected client; with no
+ * client connected the tab waits for the next one. A client sees only its own tabs, and its tabs close when it disconnects.
  * @module @plexar/dsh-plexar/browser-bridge/relay
  */
 
@@ -41,7 +46,7 @@ import type { RawData } from 'ws'
 import { Deferred, logUnhandledError } from './log.ts'
 import { ExtensionProtocolV2 } from './relay-v2.ts'
 import * as protocol from './protocol.ts'
-import type { ExtensionCommandV2, ExtensionEventsV2 } from './protocol.ts'
+import type { ExtensionCommandV2, ExtensionEventsV2, Tab } from './protocol.ts'
 import type { CDPMessage } from './browser-model.ts'
 
 /** Relay construction options. */
@@ -52,6 +57,14 @@ export interface CdpRelayOptions {
   openConnectPage: (url: string) => Promise<void>
 }
 
+/** One Playwright client's endpoint on a relay. */
+export interface RelayClient {
+  /** The CDP WebSocket endpoint; it carries the client's token. */
+  endpoint: string
+  /** Disconnect the client and close the tabs it owns. Idempotent. */
+  close: () => void
+}
+
 interface CDPCommand {
   id: number
   sessionId?: string
@@ -59,37 +72,46 @@ interface CDPCommand {
   params?: any
 }
 
-/** Relay between one Playwright CDP client and one extension connection. */
+/** One Playwright client: its token path, its tab model, and the tabs it owns. */
+interface CdpClient {
+  readonly path: string
+  readonly handler: ExtensionProtocolV2
+  readonly tabs: Set<number>
+  ws: WebSocket | null
+  closed: boolean
+}
+
+const token = (): string => randomBytes(32).toString('base64url')
+
+/** Relay between Playwright CDP clients and one extension connection. */
 export class CdpRelayServer {
   private readonly _server: Server
   private readonly _wss: WebSocketServer
   private _wsHost = ''
   private readonly _extensionId: string
   private readonly _openConnectPage: (url: string) => Promise<void>
-  private readonly _cdpPath: string
   private readonly _extensionPath: string
   /** Set by the first accepted /extension handshake or the end of the connect wait; later handshakes are refused. */
   private _extensionTokenSpent = false
-  private _cdpConnection: WebSocket | null = null
   private _extensionConnection: ExtensionConnection | null = null
-  private readonly _handler: ExtensionProtocolV2
+  private _extensionClosed = false
   private readonly _extensionConnectionPromise = new Deferred()
+  /** Resolved by the extension's `extension.initialized`, after its initial tabs. */
+  private readonly _extensionReady = new Deferred()
+  /** Clients by CDP path, in creation order. */
+  private readonly _clients = new Map<string, CdpClient>()
+  private readonly _owners = new Map<number, CdpClient>()
+  /** Tabs reported while no client was connected. */
+  private _unclaimed: Tab[] = []
 
   /** @param options - extension identity and connect-page opener. */
   constructor(options: CdpRelayOptions) {
     this._extensionId = options.extensionId
     this._openConnectPage = options.openConnectPage
-    const sendCommand = (method: string, params: any): Promise<any> => {
-      if (!this._extensionConnection) throw new Error('Extension not connected')
-      return this._extensionConnection.send(method as keyof ExtensionCommandV2, params)
-    }
-    this._handler = new ExtensionProtocolV2(sendCommand)
-
-    const token = randomBytes(32).toString('base64url')
-    this._cdpPath = `/cdp/${token}`
-    this._extensionPath = `/extension/${token}`
+    this._extensionPath = `/extension/${token()}`
 
     void this._extensionConnectionPromise.catch(logUnhandledError)
+    void this._extensionReady.catch(logUnhandledError)
     this._server = createServer((_request, response) => {
       response.statusCode = 404
       response.end()
@@ -97,20 +119,21 @@ export class CdpRelayServer {
     this._wss = new WebSocketServer({ noServer: true })
     this._server.on('upgrade', (request, socket, head) => {
       const pathname = new URL(request.url ?? '/', 'http://127.0.0.1').pathname
-      if (!this._allowed(pathname, request)) {
+      const client = this._clients.get(pathname)
+      if (!this._allowed(pathname, client, request)) {
         socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
         return
       }
       this._wss.handleUpgrade(request, socket, head, (ws) => {
-        if (pathname === this._cdpPath) this._handlePlaywrightConnection(ws)
+        if (client) this._handlePlaywrightConnection(client, ws)
         else this._handleExtensionConnection(ws)
       })
     })
   }
 
-  private _allowed(pathname: string, request: IncomingMessage): boolean {
+  private _allowed(pathname: string, client: CdpClient | undefined, request: IncomingMessage): boolean {
     const origin = request.headers.origin
-    if (pathname === this._cdpPath) return origin === undefined
+    if (client) return origin === undefined && client.ws === null && !client.closed
     if (pathname === this._extensionPath) {
       if (this._extensionTokenSpent || origin !== `chrome-extension://${this._extensionId}`) return false
       this._extensionTokenSpent = true
@@ -136,19 +159,19 @@ export class CdpRelayServer {
     return this._server.address() as AddressInfo
   }
 
-  /** @returns the CDP WebSocket endpoint Playwright connects to. */
-  cdpEndpoint(): string {
-    return `${this._wsHost}${this._cdpPath}`
-  }
-
   /** @returns the WebSocket endpoint the extension connects to. */
   extensionEndpoint(): string {
     return `${this._wsHost}${this._extensionPath}`
   }
 
+  /** @returns whether the extension finished its handshake and has not disconnected since. */
+  extensionConnected(): boolean {
+    return this._extensionReady.isDone() && this._extensionConnection !== null && !this._extensionClosed
+  }
+
   /**
    * The extension connect page for this relay.
-   * @param clientName - name shown to the person on the connect page.
+   * @param clientName - name shown to the person on the connect page and in the tab group title.
    * @returns the chrome-extension:// connect URL carrying the relay endpoint.
    */
   connectUrl(clientName: string): string {
@@ -161,7 +184,7 @@ export class CdpRelayServer {
 
   /**
    * Open the connect page and wait for the extension to connect and finish its handshake.
-   * @param clientName - name shown to the person on the connect page.
+   * @param clientName - name shown to the person on the connect page and in the tab group title.
    * @param timeoutMs - how long to wait for the extension.
    * @param signal - aborts the wait with its reason.
    * The /extension token expires when this wait ends, whatever the outcome.
@@ -186,7 +209,7 @@ export class CdpRelayServer {
     })
     const connected = (async () => {
       await this._extensionConnectionPromise
-      await this._handler.ready()
+      await this._extensionReady
       return true as const
     })().catch(() => false as const)
     try {
@@ -198,31 +221,45 @@ export class CdpRelayServer {
     }
   }
 
-  /** Close both connections and the server. */
+  /**
+   * Add a Playwright client with its own CDP endpoint and its own tabs.
+   * @returns the client's endpoint and its disconnect.
+   */
+  addClient(): RelayClient {
+    const path = `/cdp/${token()}`
+    const handler = new ExtensionProtocolV2(async (method, params) => {
+      if (!this._extensionConnection) throw new Error('Extension not connected')
+      const result = await this._extensionConnection.send(method as keyof ExtensionCommandV2, params)
+      // A tab the client creates is the client's before the extension reports anything about it.
+      if (method === 'chrome.tabs.create' && typeof result?.id === 'number') this._claim(result.id, client)
+      return result
+    })
+    const client: CdpClient = { path, handler, tabs: new Set(), ws: null, closed: false }
+    this._clients.set(path, client)
+    return { endpoint: `${this._wsHost}${path}`, close: () => { this._releaseClient(client) } }
+  }
+
+  /** Close every client and the extension connection, then the server. The extension closes the tabs it opened. */
   stop(): void {
-    this._closeConnections('Server stopped')
+    for (const client of [...this._clients.values()]) this._releaseClient(client, false)
+    this._closeExtensionConnection('Server stopped')
     for (const client of this._wss.clients) client.terminate()
     this._wss.close()
     this._server.close()
     this._server.closeAllConnections()
   }
 
-  private _closeConnections(reason: string): void {
-    this._closeCDPConnection(reason)
-    this._closeExtensionConnection(reason)
-  }
-
-  private _handlePlaywrightConnection(ws: WebSocket): void {
-    if (!this._extensionConnection) {
+  private _handlePlaywrightConnection(client: CdpClient, ws: WebSocket): void {
+    if (!this.extensionConnected()) {
       ws.close(1000, 'Extension not connected')
       return
     }
-    if (this._cdpConnection) {
-      ws.close(1000, 'Another CDP client already connected')
-      return
-    }
-    this._cdpConnection = ws
-    this._handler.connectOverCDP((msg) => { this._sendToCDPClient(msg) })
+    client.ws = ws
+    client.handler.connectOverCDP((msg) => { this._send(client, msg) })
+    const unclaimed = this._unclaimed
+    this._unclaimed = []
+    for (const tab of unclaimed) this._deliverTab(tab, client)
+    client.handler.handleExtensionEvent('extension.initialized', [])
     ws.on('message', (data: RawData) => {
       let message: CDPCommand
       try {
@@ -232,21 +269,29 @@ export class CdpRelayServer {
         logUnhandledError(error)
         return
       }
-      void this._handlePlaywrightMessage(message)
+      void this._handlePlaywrightMessage(client, message)
     })
-    ws.on('close', () => {
-      this._closeExtensionConnection('Playwright client disconnected')
-    })
+    ws.on('close', () => { this._releaseClient(client) })
     ws.on('error', logUnhandledError)
+  }
+
+  /** Forget a client and, when `closeTabs`, close the tabs it owns. */
+  private _releaseClient(client: CdpClient, closeTabs = true): void {
+    if (client.closed) return
+    client.closed = true
+    this._clients.delete(client.path)
+    if (client.ws?.readyState === WebSocket.OPEN) client.ws.close(1000, 'Client released')
+    const tabs = [...client.tabs]
+    for (const tabId of tabs) this._owners.delete(tabId)
+    client.tabs.clear()
+    if (closeTabs && tabs.length > 0 && this._extensionConnection && !this._extensionClosed)
+      this._extensionConnection.send('chrome.tabs.remove', [tabs]).catch(logUnhandledError)
   }
 
   private _closeExtensionConnection(reason: string): void {
     this._extensionConnection?.close(reason)
     if (!this._extensionConnectionPromise.isDone()) this._extensionConnectionPromise.reject(new Error(reason))
-  }
-
-  private _closeCDPConnection(reason: string): void {
-    if (this._cdpConnection?.readyState === WebSocket.OPEN) this._cdpConnection.close(1000, reason)
+    if (!this._extensionReady.isDone()) this._extensionReady.reject(new Error(reason))
   }
 
   private _handleExtensionConnection(ws: WebSocket): void {
@@ -256,25 +301,73 @@ export class CdpRelayServer {
     }
     this._extensionConnection = new ExtensionConnection(ws)
     this._extensionConnection.onclose = (reason) => {
-      this._handler.onExtensionDisconnect(reason)
-      this._closeCDPConnection(`Extension disconnected: ${reason}`)
+      this._extensionClosed = true
+      if (!this._extensionReady.isDone()) this._extensionReady.reject(new Error(`Extension disconnected before initialization: ${reason}`))
+      // The extension closes the tabs it opened; the clients lose their browser.
+      for (const client of [...this._clients.values()]) this._releaseClient(client, false)
     }
-    this._extensionConnection.onmessage = (method, params) => { this._handler.handleExtensionEvent(method, params) }
+    this._extensionConnection.onmessage = (method, params) => { this._onExtensionEvent(method, params) }
     this._extensionConnectionPromise.resolve()
   }
 
-  private async _handlePlaywrightMessage(message: CDPCommand): Promise<void> {
-    const { id, sessionId, method, params } = message
-    const session = sessionId === undefined ? {} : { sessionId }
-    try {
-      const result: unknown = await this._handleCDPCommand(method, params, sessionId)
-      this._sendToCDPClient({ id, ...session, result })
-    } catch (error) {
-      this._sendToCDPClient({ id, ...session, error: { message: error instanceof Error ? error.message : String(error) } })
+  private _onExtensionEvent<M extends keyof ExtensionEventsV2>(method: M, params: ExtensionEventsV2[M]['params']): void {
+    switch (method) {
+      case 'extension.initialized':
+        this._extensionReady.resolve()
+        return
+      case 'chrome.tabs.onCreated': {
+        const [tab] = params as ExtensionEventsV2['chrome.tabs.onCreated']['params']
+        if (tab.id === undefined) return
+        const owner = this._owners.get(tab.id)
+          ?? (tab.openerTabId === undefined ? undefined : this._owners.get(tab.openerTabId))
+          ?? [...this._clients.values()].find(client => client.ws !== null)
+        if (owner) this._deliverTab(tab, owner)
+        else this._unclaimed.push(tab)
+        return
+      }
+      case 'chrome.tabs.onRemoved': {
+        const [tabId] = params as ExtensionEventsV2['chrome.tabs.onRemoved']['params']
+        this._unclaimed = this._unclaimed.filter(tab => tab.id !== tabId)
+        const owner = this._owners.get(tabId)
+        this._owners.delete(tabId)
+        owner?.tabs.delete(tabId)
+        owner?.handler.handleExtensionEvent(method, params)
+        return
+      }
+      case 'chrome.debugger.onEvent':
+      case 'chrome.debugger.onDetach': {
+        const [source] = params as ExtensionEventsV2['chrome.debugger.onDetach']['params']
+        if (source.tabId !== undefined) this._owners.get(source.tabId)?.handler.handleExtensionEvent(method, params)
+        return
+      }
+      default:
+        // Events a newer extension adds have no handler here.
+        return
     }
   }
 
-  private async _handleCDPCommand(method: string, params: any, sessionId: string | undefined): Promise<any> {
+  private _claim(tabId: number, client: CdpClient): void {
+    this._owners.set(tabId, client)
+    client.tabs.add(tabId)
+  }
+
+  private _deliverTab(tab: Tab, client: CdpClient): void {
+    this._claim(tab.id!, client)
+    client.handler.handleExtensionEvent('chrome.tabs.onCreated', [tab])
+  }
+
+  private async _handlePlaywrightMessage(client: CdpClient, message: CDPCommand): Promise<void> {
+    const { id, sessionId, method, params } = message
+    const session = sessionId === undefined ? {} : { sessionId }
+    try {
+      const result: unknown = await this._handleCDPCommand(client, method, params, sessionId)
+      this._send(client, { id, ...session, result })
+    } catch (error) {
+      this._send(client, { id, ...session, error: { message: error instanceof Error ? error.message : String(error) } })
+    }
+  }
+
+  private async _handleCDPCommand(client: CdpClient, method: string, params: any, sessionId: string | undefined): Promise<any> {
     switch (method) {
       case 'Browser.getVersion':
         return { protocolVersion: '1.3', product: 'Chrome/Extension-Bridge', userAgent: 'CDP-Bridge-Server/1.0.0' }
@@ -283,13 +376,13 @@ export class CdpRelayServer {
       default:
         break
     }
-    const handled = await this._handler.handleCDPCommand(method, params, sessionId)
+    const handled = await client.handler.handleCDPCommand(method, params, sessionId)
     if (handled) return handled.result
-    return await this._handler.forwardToExtension(method, params, sessionId)
+    return await client.handler.forwardToExtension(method, params, sessionId)
   }
 
-  private _sendToCDPClient(message: CDPMessage): void {
-    this._cdpConnection?.send(JSON.stringify(message))
+  private _send(client: CdpClient, message: CDPMessage): void {
+    if (client.ws?.readyState === WebSocket.OPEN) client.ws.send(JSON.stringify(message))
   }
 }
 

@@ -76,6 +76,9 @@ export class ConnectedTabGroup {
   private _isTabReserved: (tabId: number) => boolean
   private _groupId: number | null = null
   private _groupTabIds: Set<number> = new Set()
+  // Plexar change: tabs the client brought into the group (the connect page's tab, tabs it created, popups of its
+  // tabs), as opposed to tabs the person dragged in. They close with the connection.
+  private _agentTabIds: Set<number> = new Set()
   private _onTabUpdatedListener: (tabId: number, changeInfo: chrome.tabs.TabChangeInfo, tab: chrome.tabs.Tab) => void
   private _onTabRemovedListener: (tabId: number) => void
 
@@ -156,9 +159,13 @@ export class ConnectedTabGroup {
 
   private _onTabRemoved(tabId: number): void {
     this._groupTabIds.delete(tabId)
+    this._agentTabIds.delete(tabId)
   }
 
   private _onTabAttached(tabId: number): void {
+    // A dragged-in tab joins the group before the relay attaches it; any other attach is the client's own tab.
+    if (!this._groupTabIds.has(tabId))
+      this._agentTabIds.add(tabId)
     void this._updateBadge(tabId, CONNECTED_BADGE)
     void this._addTabToGroup(tabId)
   }
@@ -173,10 +180,16 @@ export class ConnectedTabGroup {
   private _onConnectionClose(): void {
     chrome.tabs.onUpdated.removeListener(this._onTabUpdatedListener)
     chrome.tabs.onRemoved.removeListener(this._onTabRemovedListener)
-    const groupTabs = [...this._groupTabIds]
+    // Plexar change: the client's tabs end with the client (process exit, kill, or relay stop all close the
+    // connection); the person's own tabs leave the group and stay open.
+    const agentTabs = [...this._agentTabIds]
+    const personTabs = [...this._groupTabIds].filter(tabId => !this._agentTabIds.has(tabId))
     this._groupTabIds.clear()
-    if (groupTabs.length)
-      void ungroupTabs(groupTabs)
+    this._agentTabIds.clear()
+    if (agentTabs.length)
+      void chrome.tabs.remove(agentTabs).catch(() => {})
+    if (personTabs.length)
+      void ungroupTabs(personTabs)
     this.onclose?.()
   }
 
@@ -205,7 +218,15 @@ export class ConnectedTabGroup {
           this._groupId = await chrome.tabs.group({ tabIds: [tabId] })
           await chrome.tabGroups.update(this._groupId, this.groupStyle)
         } else {
-          await chrome.tabs.group({ groupId: this._groupId, tabIds: [tabId] })
+          try {
+            await chrome.tabs.group({ groupId: this._groupId, tabIds: [tabId] })
+          } catch (error: any) {
+            if (error?.message?.includes('user may be dragging a tab'))
+              throw error
+            // Plexar change: Chrome deletes a group once its last tab closes; start a new one with the same style.
+            this._groupId = await chrome.tabs.group({ tabIds: [tabId] })
+            await chrome.tabGroups.update(this._groupId, this.groupStyle)
+          }
         }
       })
       this._groupTabIds.add(tabId)

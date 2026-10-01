@@ -2,9 +2,10 @@
 
 A Chrome/Edge MV3 extension that lets Plexar Harness work in your own
 Chrome — your tabs, your signed-in sessions — instead of only a browser
-Chromium instance it launches itself. The agent works in its own tab, plus any tab you drag into the "Plexar" group;
-connected tabs show a green checkmark badge and get
-grouped together in the tab strip.
+Chromium instance it launches itself. Each harness process gets one colored "Plexar · <directory>" tab group;
+its Sessions work in tabs of that group, plus any tab you drag into it. Connected tabs show a green checkmark badge.
+When the harness process exits or is killed, the tabs the agent opened close and the tabs you dragged in leave the
+group and stay open. A connect page whose harness has gone closes itself.
 
 This is a fork of the Playwright MCP Bridge Chrome extension
 (`microsoft/playwright`, commit `b9a34ac7783a1b6c2e1dfff0c08ac744c048fa59`,
