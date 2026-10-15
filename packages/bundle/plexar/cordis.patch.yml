@@ -16,65 +16,72 @@
 # ---- model route: the rig, via the OpenAI-compatible adapter --------------
 - id: llm-pi-ai
   config:
-    providers:
-      plexar:
-        displayName: Plexar Rig
-        apiKeyEnv: PLEXAR_HARNESS_KEY
-        api: openai-completions
-        # Preselected effort; the picker lists the model's levels with no separate "Default" row.
-        reasoning: high
-        baseURL: !!js (process.env.PLEXAR_RIG_URL ?? 'https://llm.plexar.tech') + '/v1'
-        retryPolicy:
-          mode: normal
-          maxRetries: 2
-        # The launcher puts the signed-in person's serving chat models (from /api/harness/me) in
-        # PLEXAR_HARNESS_MODELS; fields plexar-llm leaves null come from the table below, which is
-        # also the whole list when the variable is absent (offline start, developer key).
-        models: !!js |-
-          (() => {
-            const known = {
-              'Qwen/Qwen3.6-35B-A3B': {
-                name: 'Qwen3.6 35B', input: ['text', 'image'], contextWindow: 262144, maxTokens: 65536,
-                compat: { thinkingFormat: 'qwen-chat-template' }, reasoningEfforts: { off: null, high: 'high' },
-              },
-              'prism-ml/Ternary-Bonsai-2-27B': { name: 'Bonsai 2 27B', input: ['text', 'image'], contextWindow: 131072, maxTokens: 32768 },
-            };
-            const fromTable = id => ({ id, ...known[id] });
-            let served;
-            try { served = JSON.parse(process.env.PLEXAR_HARNESS_MODELS ?? 'null'); } catch (error) { served = null; }
-            if (!Array.isArray(served) || served.length === 0) {
-              const pinned = process.env.PLEXAR_MODEL;
-              return pinned && !known[pinned] ? [{ id: pinned, name: pinned }, ...Object.keys(known).map(fromTable)] : Object.keys(known).map(fromTable);
-            }
-            return served.map((m) => {
-              const k = known[m.id] ?? {};
-              const efforts = Array.isArray(m.reasoning_efforts) && m.reasoning_efforts.length > 0
-                ? Object.fromEntries(m.reasoning_efforts.map(level => [level, level === 'off' || level === 'none' ? null : level]))
-                : k.reasoningEfforts;
-              return {
-                id: m.id,
-                name: m.name ?? k.name ?? m.id,
-                input: Array.isArray(m.input) ? m.input : k.input ?? ['text'],
-                contextWindow: m.context_window ?? k.contextWindow ?? 131072,
-                // Without a served or known limit, a reply may use a quarter of the window (thinking included).
-                maxTokens: m.max_output_tokens ?? k.maxTokens ?? Math.floor((m.context_window ?? k.contextWindow ?? 131072) / 4),
-                ...k.compat ? { compat: k.compat } : {},
-                ...efforts ? { reasoningEfforts: efforts } : {},
-              };
-            });
-          })()
-      byo:
-        displayName: Own endpoint
-        apiKeyEnv: PLEXAR_BYO_API_KEY
-        api: openai-completions
-        baseURL: !!js process.env.PLEXAR_BYO_BASE_URL ?? 'http://localhost/v1'
-        models: !!js |-
-          (() => {
+    # With PLEXAR_BYO_BASE_URL set only the `byo` route exists, so no request can reach the rig.
+    # Otherwise both routes are listed: `plexar` (the rig) and `byo`.
+    providers: !!js |-
+      (() => {
+        const byo = {
+          displayName: 'Own endpoint',
+          apiKeyEnv: 'PLEXAR_BYO_API_KEY',
+          api: 'openai-completions',
+          baseURL: process.env.PLEXAR_BYO_BASE_URL ?? 'http://localhost/v1',
+          models: (() => {
             const contextWindow = Number(process.env.PLEXAR_BYO_CONTEXT ?? 131072);
             const maxTokens = Number(process.env.PLEXAR_BYO_MAX_TOKENS ?? 32768);
             const id = process.env.PLEXAR_BYO_MODEL ?? 'byo-model';
             return [{ id, name: id, input: ['text'], contextWindow, maxTokens }];
-          })()
+          })(),
+        };
+        if (process.env.PLEXAR_BYO_BASE_URL) return { byo };
+        // The launcher puts the signed-in person's serving chat models (from /api/harness/me) in
+        // PLEXAR_HARNESS_MODELS; fields plexar-llm leaves null come from the table below, which is
+        // also the whole list when the variable is absent (offline start, developer key).
+        const models = (() => {
+          const known = {
+            'Qwen/Qwen3.6-35B-A3B': {
+              name: 'Qwen3.6 35B', input: ['text', 'image'], contextWindow: 262144, maxTokens: 65536,
+              compat: { thinkingFormat: 'qwen-chat-template' }, reasoningEfforts: { off: null, high: 'high' },
+            },
+            'prism-ml/Ternary-Bonsai-2-27B': { name: 'Bonsai 2 27B', input: ['text', 'image'], contextWindow: 131072, maxTokens: 32768 },
+          };
+          const fromTable = id => ({ id, ...known[id] });
+          let served;
+          try { served = JSON.parse(process.env.PLEXAR_HARNESS_MODELS ?? 'null'); } catch (error) { served = null; }
+          if (!Array.isArray(served) || served.length === 0) {
+            const pinned = process.env.PLEXAR_MODEL;
+            return pinned && !known[pinned] ? [{ id: pinned, name: pinned }, ...Object.keys(known).map(fromTable)] : Object.keys(known).map(fromTable);
+          }
+          return served.map((m) => {
+            const k = known[m.id] ?? {};
+            const efforts = Array.isArray(m.reasoning_efforts) && m.reasoning_efforts.length > 0
+              ? Object.fromEntries(m.reasoning_efforts.map(level => [level, level === 'off' || level === 'none' ? null : level]))
+              : k.reasoningEfforts;
+            return {
+              id: m.id,
+              name: m.name ?? k.name ?? m.id,
+              input: Array.isArray(m.input) ? m.input : k.input ?? ['text'],
+              contextWindow: m.context_window ?? k.contextWindow ?? 131072,
+              // Without a served or known limit, a reply may use a quarter of the window (thinking included).
+              maxTokens: m.max_output_tokens ?? k.maxTokens ?? Math.floor((m.context_window ?? k.contextWindow ?? 131072) / 4),
+              ...k.compat ? { compat: k.compat } : {},
+              ...efforts ? { reasoningEfforts: efforts } : {},
+            };
+          });
+        })();
+        return {
+          plexar: {
+            displayName: 'Plexar Rig',
+            apiKeyEnv: 'PLEXAR_HARNESS_KEY',
+            api: 'openai-completions',
+            // Preselected effort; the picker lists the model's levels with no separate "Default" row.
+            reasoning: 'high',
+            baseURL: (process.env.PLEXAR_RIG_URL ?? 'https://llm.plexar.tech') + '/v1',
+            retryPolicy: { mode: 'normal', maxRetries: 2 },
+            models,
+          },
+          byo,
+        };
+      })()
 
 - id: agent-default-model
   config:

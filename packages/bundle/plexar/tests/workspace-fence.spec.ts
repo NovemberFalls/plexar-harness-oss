@@ -4,8 +4,14 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, parse } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
-import { type Config, fenceDecision } from '../src/workspace-fence.ts'
+import { afterAll, describe, expect, it, vi } from 'vitest'
+import { Config, fenceDecision, pathArguments } from '../src/workspace-fence.ts'
+
+const fsCalls = vi.hoisted(() => [] as string[])
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  return { ...actual, realpath: async (path: string) => { fsCalls.push(path); return await actual.realpath(path) } }
+})
 
 const base = mkdtempSync(join(tmpdir(), 'plexar-fence-'))
 const root = join(base, 'ws')
@@ -68,5 +74,25 @@ describe('workspace fence', () => {
     expect(await fenceDecision('glob', { pattern: `${outside.replace(/\\/g, '/')}/**/*.txt` }, root, config())).toMatchObject({ kind: 'ask' })
     expect(await fenceDecision('glob', { pattern: '../outside/*.txt' }, root, config())).toMatchObject({ kind: 'ask' })
     expect(await fenceDecision('grep', { pattern: 'x', path: '..' }, root, config())).toMatchObject({ kind: 'ask' })
+  })
+
+  it('decides UNC and device paths outside without touching the filesystem', async () => {
+    for (const raw of [String.raw`\\host\share\x.txt`, '//host/share/x.txt', String.raw`  \\?\UNC\host\share\x.txt`, String.raw`\\.\pipe\p`]) {
+      fsCalls.length = 0
+      expect(await fenceDecision('read', { file_path: raw }, root, config())).toMatchObject({ kind: 'ask' })
+      expect(fsCalls.filter(path => /host|pipe/.test(path))).toEqual([])
+    }
+  })
+
+  it('fences lsp file_path and every present files[].path by default', async () => {
+    // `tools` omitted, so the schema supplies its default.
+    const { tools: _omitted, ...rest } = config()
+    const defaults = Config(rest as Config)
+    expect(defaults.tools).toEqual(expect.arrayContaining(['lsp', 'present']))
+    expect(pathArguments('present', { files: [{ path: 'a.md' }, { path: '../b.md', description: 'd' }] })).toEqual(['a.md', '../b.md'])
+    expect(await fenceDecision('lsp', { operation: 'hover', file_path: '../outside/secret.txt', line: 1, character: 1 }, root, defaults)).toMatchObject({ kind: 'ask' })
+    expect(await fenceDecision('lsp', { operation: 'hover', file_path: 'src/a.ts', line: 1, character: 1 }, root, defaults)).toBeUndefined()
+    expect(await fenceDecision('present', { files: [{ path: 'src/a.ts' }, { path: '../outside/secret.txt' }] }, root, defaults)).toMatchObject({ kind: 'ask' })
+    expect(await fenceDecision('present', { files: [{ path: 'src/a.ts' }] }, root, defaults)).toBeUndefined()
   })
 })

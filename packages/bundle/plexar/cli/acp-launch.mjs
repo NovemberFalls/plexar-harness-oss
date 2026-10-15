@@ -85,22 +85,34 @@ export function preflightTarget(env = process.env) {
 }
 
 /**
- * The key the launch checks accept: `PLEXAR_HARNESS_KEY`, else the BYO key when BYO is active.
- * Exits with `key_missing` when BYO is misconfigured.
+ * The key the launch checks accept and the preflight sends: the BYO key (or its placeholder) when BYO
+ * is active, never `PLEXAR_HARNESS_KEY`, since the preflight then targets the BYO host; otherwise
+ * `PLEXAR_HARNESS_KEY`. Exits with `key_missing` when BYO is misconfigured.
+ * @param {NodeJS.ProcessEnv} [env] - the environment to read; the BYO key is exported into it.
+ * @returns {string | undefined} the key, or undefined when none is set.
  */
-function launchKey() {
+export function launchKey(env = process.env) {
   let byo;
   try {
-    byo = byoConfig();
+    byo = byoConfig(env);
   } catch (error) {
     fail('key_missing', error.message);
   }
-  if (byo) process.env.PLEXAR_BYO_API_KEY = byo.key;
-  return process.env.PLEXAR_HARNESS_KEY ?? byo?.key;
+  if (byo) {
+    env.PLEXAR_BYO_API_KEY = byo.key;
+    return byo.key;
+  }
+  return env.PLEXAR_HARNESS_KEY;
 }
 
-async function preflight(key) {
-  const { base, url } = preflightTarget();
+/**
+ * Probe the preflight target with `key`; exits with `rig_unreachable` or `key_rejected` on failure.
+ * @param {string} key - the bearer key from {@link launchKey}.
+ * @param {NodeJS.ProcessEnv} [env] - the environment naming the target.
+ * @returns {Promise<void>} resolves when the target accepted the key.
+ */
+export async function preflight(key, env = process.env) {
+  const { base, url } = preflightTarget(env);
   let response;
   try {
     response = await fetch(url, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(8000) });
