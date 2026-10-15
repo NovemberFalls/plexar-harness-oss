@@ -128,7 +128,12 @@ export function pathArguments(tool: string, args: unknown): string[] {
  * @param config - fence configuration.
  * @returns a deny or ask decision for the first outside path, or undefined when every path is inside.
  */
-export async function fenceDecision(tool: string, args: unknown, workspaceRoot: string, config: Config): Promise<PreToolDecision | undefined> {
+export async function fenceDecision(
+  tool: string,
+  args: unknown,
+  workspaceRoot: string,
+  config: Config,
+): Promise<PreToolDecision | undefined> {
   const roots = await Promise.all([workspaceRoot, ...config.extraRoots].map(realLocation))
   for (const raw of pathArguments(tool, args)) {
     const real = await realLocation(resolve(workspaceRoot, raw))
