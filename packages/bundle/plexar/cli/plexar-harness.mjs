@@ -92,6 +92,7 @@ const HELP = `Usage: plexar-harness [options] [prompt]
   plexar-harness export <id>    print a session as text
   plexar-harness acp            run the ACP profile on stdio (for Plexar Studio)
   plexar-harness update         pull the latest harness, reinstall, rebuild
+  plexar-harness eval           run the built-in task suite and score it (--list, --task, --json)
   plexar-harness web            open the browser UI (--port N, --no-open)
   plexar-harness login          sign in to Plexar (--no-browser for a pasted code)
   plexar-harness logout         sign out and remove the stored key
@@ -890,6 +891,7 @@ if (isMain && process.argv[2] === 'export') runExport(process.argv.slice(3));
 if (isMain && process.argv[2] === 'login') process.exit(await login({ noBrowser: process.argv.includes('--no-browser') }));
 if (isMain && process.argv[2] === 'logout') process.exit(await logout());
 if (isMain && process.argv[2] === 'update') process.exit(runUpdate());
+if (isMain && process.argv[2] === 'eval') process.exit(await (await import('./eval.mjs')).runEval(process.argv.slice(3)));
 
 /**
  * Entitlement gate run before starting any Host (`login`, `logout`, `update`, `--help`, `--version`

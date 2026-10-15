@@ -8,6 +8,10 @@
 #   PLEXAR_HARNESS_KEY  bearer key minted by the rig (required off-loopback)
 #   PLEXAR_RIG_URL      rig base, default https://llm.plexar.tech
 #   PLEXAR_MODEL        served_model_name, default Qwen/Qwen3.6-35B-A3B
+#   PLEXAR_BYO_BASE_URL own OpenAI-compatible /v1 base; set = no Plexar sign-in, rig rows off
+#   PLEXAR_BYO_API_KEY  key for that endpoint (the launcher sends a placeholder when unset)
+#   PLEXAR_BYO_MODEL    model id served there (required with PLEXAR_BYO_BASE_URL)
+#   PLEXAR_BYO_CONTEXT / PLEXAR_BYO_MAX_TOKENS  its context window / output limit, default 131072 / 32768
 
 # ---- model route: the rig, via the OpenAI-compatible adapter --------------
 - id: llm-pi-ai
@@ -59,11 +63,23 @@
               };
             });
           })()
+      byo:
+        displayName: Own endpoint
+        apiKeyEnv: PLEXAR_BYO_API_KEY
+        api: openai-completions
+        baseURL: !!js process.env.PLEXAR_BYO_BASE_URL ?? 'http://localhost/v1'
+        models: !!js |-
+          (() => {
+            const contextWindow = Number(process.env.PLEXAR_BYO_CONTEXT ?? 131072);
+            const maxTokens = Number(process.env.PLEXAR_BYO_MAX_TOKENS ?? 32768);
+            const id = process.env.PLEXAR_BYO_MODEL ?? 'byo-model';
+            return [{ id, name: id, input: ['text'], contextWindow, maxTokens }];
+          })()
 
 - id: agent-default-model
   config:
-    provider: plexar
-    model: !!js process.env.PLEXAR_MODEL ?? 'Qwen/Qwen3.6-35B-A3B'
+    provider: !!js process.env.PLEXAR_BYO_BASE_URL ? 'byo' : 'plexar'
+    model: !!js process.env.PLEXAR_BYO_BASE_URL ? process.env.PLEXAR_BYO_MODEL : process.env.PLEXAR_MODEL ?? 'Qwen/Qwen3.6-35B-A3B'
 
 # ---- persona ------------------------------------------------------------------
 - id: system-prompt
@@ -273,6 +289,22 @@
           - Get-Location
           - Test-Path
           - Select-String
+    # Small-model scaffolding: `lean` hides the subagent, workflow, goal and job tools
+    # from new agents; repairHints appends the tool's parameter schema to an
+    # invalid-arguments error. PLEXAR_TOOL_PROFILE=full restores every tool.
+    - id: plexar-tool-scaffold
+      name: '@plexar/dsh-plexar/tool-scaffold'
+      config:
+        toolProfile: !!js process.env.PLEXAR_TOOL_PROFILE ?? 'lean'
+        repairHints: true
+    # File tools outside the session workspace ask first, in every permission mode
+    # including full access. Shell commands are not fenced (no OS sandbox).
+    - id: plexar-workspace-fence
+      name: '@plexar/dsh-plexar/workspace-fence'
+      config:
+        enabled: true
+        outside: ask
+        extraRoots: []
 
 # ---- update service: exposes plexarUpdate over Remote for the sidebar notice ----
 - insert:
@@ -285,6 +317,8 @@
 - insert:
     - id: plexar-auth
       name: '@plexar/dsh-plexar/auth-remote'
+      # Rig-only: off with a BYO endpoint.
+      disabled: !!js Boolean(process.env.PLEXAR_BYO_BASE_URL)
 
 # ---- models service: exposes plexarModels over Remote for the Models settings page. Reads the
 # launcher's PLEXAR_HARNESS_ALL_MODELS snapshot; harmless (unavailable, empty lists) when unset,
@@ -292,6 +326,8 @@
 - insert:
     - id: plexar-models
       name: '@plexar/dsh-plexar/models'
+      # Rig-only: off with a BYO endpoint.
+      disabled: !!js Boolean(process.env.PLEXAR_BYO_BASE_URL)
 
 # ---- rig mid-session revocation (contract §10p): a /v1 403 whose body names
 # error.code "product_not_granted" means the rig revoked harness access after
@@ -300,6 +336,8 @@
 - insert:
     - id: plexar-revocation
       name: '@plexar/dsh-plexar/revocation'
+      # Rig-only: off with a BYO endpoint.
+      disabled: !!js Boolean(process.env.PLEXAR_BYO_BASE_URL)
 
 # ---- document tools: read_file/find_in_file/query_sheet/convert_document/extract_document/
 # create_document over MCP stdio, by file path. Spawns python/tools' plexar_tools.harness_mcp
