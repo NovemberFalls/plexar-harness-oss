@@ -53,7 +53,7 @@ plexar-harness logout         sign out and remove the stored key
 | `-v`, `--version` | Print the bundle version. |
 | `-h`, `--help` | Print usage. |
 
-Environment: `PLEXAR_HARNESS_SETTINGS` overrides the settings file path. `PLEXAR_HARNESS_ROOT` selects the harness checkout that runs the profile. By default it is the checkout containing the client. `NO_COLOR` disables ANSI styling, which is also off when stdout is not a terminal. The rig variables (`PLEXAR_HARNESS_KEY`, `PLEXAR_RIG_URL`, `PLEXAR_MODEL`) pass through to the harness.
+Environment: `PLEXAR_HARNESS_SETTINGS` overrides the settings file path. `PLEXAR_HARNESS_ROOT` selects the harness checkout that runs the profile. By default it is the checkout containing the client. A checkout runs its built `apps/cli/lib/bin.js` when present (`plexar-harness update` rebuilds it; run `pnpm run build` after editing sources), else the TypeScript sources through tsx, which is slower to start; `PLEXAR_HARNESS_SOURCE=1` forces the sources. `NO_COLOR` disables ANSI styling, which is also off when stdout is not a terminal. The rig variables (`PLEXAR_HARNESS_KEY`, `PLEXAR_RIG_URL`, `PLEXAR_MODEL`) pass through to the harness.
 
 ## Launch
 

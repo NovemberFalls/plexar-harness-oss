@@ -16,15 +16,19 @@ export function harnessRoot() {
 }
 
 /**
- * Node arguments and env that start the `dsh` CLI of `root`: the source entry under the checkout's
- * tsx loader when `apps/cli/src/bin.ts` exists (a checkout), else the built `apps/cli/lib/bin.js`
- * under plain Node (the installed runtime, which ships no sources or tsx).
+ * Node arguments and env that start the `dsh` CLI of `root`: the built `apps/cli/lib/bin.js` under
+ * plain Node when it exists (the installed runtime, or a checkout after `pnpm run build`, which
+ * `plexar-harness update` runs), else the source entry under the checkout's tsx loader, which
+ * compiles every loaded package on each start. `PLEXAR_HARNESS_SOURCE=1` forces the source entry.
  * @param {string} root - harness checkout or installed runtime, from {@link harnessRoot}.
  * @returns {{args: string[], env: Record<string, string>}} arguments before the dsh arguments, and env additions.
  */
 export function dshEntry(root) {
   const source = join(root, 'apps/cli/src/bin.ts');
-  if (!existsSync(source)) return { args: [join(root, 'apps/cli/lib/bin.js')], env: {} };
+  const built = join(root, 'apps/cli/lib/bin.js');
+  if (!existsSync(source) || (existsSync(built) && process.env.PLEXAR_HARNESS_SOURCE !== '1')) {
+    return { args: [built], env: {} };
+  }
   const loader = pathToFileURL(join(root, 'node_modules/tsx/dist/esm/index.mjs')).href;
   return { args: ['--import', loader, source], env: { TSX_TSCONFIG_PATH: join(root, 'tsconfig.json') } };
 }
