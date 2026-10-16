@@ -52,7 +52,7 @@ export const DOCUMENT_TOOLS = [
   'read_file', 'find_in_file', 'query_sheet', 'convert_document', 'extract_document', 'create_document',
 ].map(tool => `mcp__plexar-doc__${tool}`)
 
-export const Config: z<Config> = z.object({
+export const Config: z<Partial<Config>, Config> = z.object({
   enabled: z.boolean().default(true),
   tools: z.array(z.string()).default([
     'read', 'read_image', 'write', 'edit', 'glob', 'grep', 'lsp', 'present', ...DOCUMENT_TOOLS,
