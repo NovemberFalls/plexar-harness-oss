@@ -71,7 +71,8 @@ export function apply(ctx: Context, config: Config): void {
   if (config.toolProfile === 'lean') {
     ctx.on('agent/created', ({ agent }) => {
       const scope = scopeOf(agent.ctx)
-      const visible = config.leanDeny.filter(tool => agent.ctx.tools.get(tool, scope) !== undefined)
+      // restrict() masks only global tools; a tool registered in the agent's own scope throws.
+      const visible = config.leanDeny.filter(tool => ctx.tools.get(tool) !== undefined && agent.ctx.tools.get(tool, scope) !== undefined)
       if (visible.length > 0) agent.ctx.tools.restrict({ deny: visible })
       return undefined
     })
