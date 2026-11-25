@@ -318,6 +318,9 @@ fn create_webview(app: &AppHandle, id: &str) -> Result<Webview, String> {
     let load_app = app.clone();
 
     let builder = WebviewBuilder::new(id, WebviewUrl::External(initial))
+        // Not focused: wry's MoveFocus fails (E_INVALIDARG) while the main window is minimised,
+        // and Tauri then drops the webview with only a log line, leaving a pane that never loads.
+        .focused(false)
         .data_directory(data_directory)
         .additional_browser_args(&browser_args(port))
         .on_navigation(move |url| {
