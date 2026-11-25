@@ -13,17 +13,27 @@
  * server launches its own isolated Chromium, visible unless `headless`. A miss
  * prints one install hint to the person through the logger, once per activation; the model sees the
  * same browser tools either way.
+ *
+ * With `delegate` on (the default) only the browser agent, spawned through the `browse` tool, gets a server and the
+ * tools; no other agent starts one. Its in-app pane is keyed by the top-level Session and released when that
+ * Session's agent is disposed. Its route comes from the `browse` call's `browser` argument: by default the in-app
+ * pane or a launched browser, with no contact to the extension; `my_chrome` only the person's Chrome, failing with a
+ * message instead of falling back. With `delegate` off every agent gets them in the order above, and `browse` is hidden.
  * @module @plexar/dsh-plexar/browser-bridge
  */
 
 import { randomUUID } from 'node:crypto'
-import { basename } from 'node:path'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import { scopeOf } from '@deepseek-ai/dsh-scope'
 import z from '@deepseek-ai/schemastery'
 import { mountSessionMcp } from '@deepseek-ai/dsh-experimental-browser-use-runtime/mcp'
 import type { SessionMcpLaunch } from '@deepseek-ai/dsh-experimental-browser-use-runtime/mcp'
 import { playwrightMcpLaunch } from '@deepseek-ai/dsh-experimental-browser-use-playwright-mcp'
 import type {} from '@deepseek-ai/dsh-settings'
+import { admitsBrowserTools, browserRoute, deniedTools, RootPanes, rootSessionId } from '../browser-agent.ts'
 import { extensionInstalled, findChrome, openInBrowser } from './chrome.ts'
 import { attachInApp, IN_APP_BROWSER_FEATURE, inAppEndpoint } from './inapp.ts'
 import { CdpRelayServer } from './relay.ts'
@@ -47,6 +57,9 @@ export const PLEXAR_BRIDGE_EXTENSION_ID = 'cnfgenfphpnhddlefhminclbbjdgkbbd'
 /** The line shown to the person when the extension did not connect. */
 export const INSTALL_HINT = 'Install Plexar Browser Bridge from plexar.tech/harness/browser to let the agent use your Chrome.'
 
+/** Folder under the system temp folder that holds each Session's Playwright output (page snapshots), outside the workspace. */
+export const OUTPUT_DIR_NAME = 'plexar-playwright-mcp'
+
 /** Name shown on the connect page and in the tab group title when the working directory has no name. */
 const CLIENT_NAME = 'Plexar Harness'
 
@@ -67,6 +80,11 @@ export interface Config {
   chromePath?: string
   /** Per-call timeout override in milliseconds; omission uses the MCP client default. */
   toolCallTimeoutMs?: number
+  /**
+   * Only the browser agent spawned through `browse` gets the browser tools (default). `false` gives them to every
+   * agent, as before the browser agent, and hides `browse`.
+   */
+  delegate: boolean
 }
 
 export const Config: z<Partial<Config>, Config> = z.object({
@@ -77,6 +95,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
   headless: z.boolean().default(false),
   chromePath: z.string().pattern(/\S/u),
   toolCallTimeoutMs: z.natural().min(1),
+  delegate: z.boolean().default(true),
 }) as z<Partial<Config>, Config>
 
 /** The relay operations `BridgeHub` uses. */
@@ -166,6 +185,19 @@ export class BridgeHub {
   }
 }
 
+/** Failure when the person asked for their Chrome and the `useMyChrome` feature is off. */
+export const CHROME_OFF_MESSAGE = 'Use my Chrome is turned off in Settings > Features'
+
+/** Failure when the person asked for their Chrome and the extension is missing or did not attach. */
+export const CHROME_NOT_CONNECTED_MESSAGE = 'The Plexar browser extension is not connected in Chrome'
+
+/**
+ * Which browser one Session's server asks for: `auto` is the order without the browser agent (the person's
+ * Chrome, the in-app pane, a launched one); `in-app` never contacts the extension; `my-chrome` takes only the
+ * person's Chrome and fails instead of falling back.
+ */
+export type BrowserRoute = 'auto' | 'in-app' | 'my-chrome'
+
 /** Where one Session's browser tools run. */
 export type BrowserChoice =
   | { mode: 'attach'; endpoint: string; close: () => void }
@@ -178,6 +210,7 @@ export type BrowserChoice =
  * @param options.hub - the process's hub; not used when the feature is off or no extension is installed.
  * @param options.signal - aborts the wait and rethrows the abort reason.
  * @param options.inApp - the in-app pane route, consulted only when the extension did not attach.
+ * @param options.route - which browser is asked for; default `auto`.
  * @returns an attachment owning the Session's relay client or pane, or launch with whether the extension was missed.
  */
 export async function chooseBrowser(options: {
@@ -186,9 +219,18 @@ export async function chooseBrowser(options: {
   hub: Pick<BridgeHub, 'attach'>
   signal: AbortSignal
   inApp?: () => Promise<{ endpoint: string; close: () => void } | undefined>
+  route?: BrowserRoute
 }): Promise<BrowserChoice> {
+  const route = options.route ?? 'auto'
+  if (route === 'my-chrome') {
+    if (!options.useMyChrome) throw new Error(CHROME_OFF_MESSAGE)
+    const extensionId = options.installedExtensionId()
+    const client = extensionId === undefined ? undefined : await options.hub.attach(extensionId, options.signal)
+    if (client === undefined) throw new Error(CHROME_NOT_CONNECTED_MESSAGE)
+    return { mode: 'attach', endpoint: client.endpoint, close: client.close }
+  }
   let extensionMissing = false
-  if (options.useMyChrome) {
+  if (route === 'auto' && options.useMyChrome) {
     const extensionId = options.installedExtensionId()
     if (extensionId === undefined) {
       extensionMissing = true
@@ -225,10 +267,14 @@ export function inAppBrowserOn(forms: readonly { ns: string; value: unknown }[] 
   return !(Array.isArray(off) && off.includes(IN_APP_BROWSER_FEATURE))
 }
 
+/** The id when the shell can key a pane by it, else a fresh random id. */
+function paneKey(id: unknown): string {
+  return typeof id === 'string' && id.length > 0 && id.length <= 128 ? id : randomUUID()
+}
+
 /** The Session id when the agent exposes one the shell can key a pane by, else a fresh random id. */
 function paneSessionId(agent: unknown): string {
-  const id = (agent as { session?: { header?: { id?: unknown } } } | undefined)?.session?.header?.id
-  return typeof id === 'string' && id.length > 0 && id.length <= 128 ? id : randomUUID()
+  return paneKey((agent as { session?: { header?: { id?: unknown } } } | undefined)?.session?.header?.id)
 }
 
 /**
@@ -255,18 +301,39 @@ export function apply(ctx: Context, config: Config): void {
     }),
   })
   ctx.effect(() => () => { hub.stop() }, 'plexar-browser-bridge.hub')
-  const prepare = async (agent: unknown, signal: AbortSignal): Promise<SessionMcpLaunch> => {
+  const delegate = config.delegate
+  const panes = new RootPanes(root => ctx.agents.list().some(agent => agent.session.header.id === root))
+  ctx.effect(() => () => { panes.releaseAll() }, 'plexar-browser-bridge.panes')
+  ctx.on('agent/disposed', ({ agent }) => { panes.rootDisposed(agent.session.header.id) })
+  ctx.on('agent/created', ({ agent }) => {
+    panes.rootCreated(agent.session.header.id)
+    const scope = scopeOf(agent.ctx)
+    // restrict() masks only global tools; a tool registered in the agent's own scope throws.
+    const visible = deniedTools(agent, delegate)
+      .filter(tool => ctx.tools.get(tool) !== undefined && agent.ctx.tools.get(tool, scope) !== undefined)
+    if (visible.length > 0) agent.ctx.tools.restrict({ deny: [...visible] })
+    return undefined
+  })
+  const prepare = async (agent: Agent, signal: AbortSignal): Promise<SessionMcpLaunch> => {
     const paneEndpoint = inAppEndpoint(process.env)
+    // The browser agent's pane belongs to its top-level Session, so the page survives between two `browse` calls.
+    const root = delegate ? paneKey(rootSessionId(agent, id => ctx.agents.get(id))) : undefined
     const inApp = !unattended && paneEndpoint !== undefined && inAppBrowserOn(ctx.get('settings')?.describe())
-      ? () => attachInApp({
-        endpoint: paneEndpoint,
-        session: paneSessionId(agent),
-        timeoutMs: config.inAppTimeoutMs,
-        signal,
-        write: (line) => { process.stdout.write(line) },
-      })
+      ? async () => {
+        const pane = await attachInApp({
+          endpoint: paneEndpoint,
+          session: root ?? paneSessionId(agent),
+          timeoutMs: config.inAppTimeoutMs,
+          signal,
+          write: (line) => { process.stdout.write(line) },
+        })
+        return pane === undefined || root === undefined ? pane : { endpoint: pane.endpoint, close: panes.hold(root, pane.close) }
+      }
       : undefined
+    // Page snapshots go to a per-Session temp folder, not `<workspace>/.playwright-mcp`, on every route.
+    const output = { PLAYWRIGHT_MCP_OUTPUT_DIR: join(tmpdir(), OUTPUT_DIR_NAME, paneSessionId(agent)) }
     const choice = await chooseBrowser({
+      route: browserRoute(agent, delegate),
       useMyChrome: !unattended && useMyChromeOn(ctx.get('settings')?.describe()),
       signal,
       installedExtensionId: () => config.extensionIds.find(id => extensionInstalled(id)),
@@ -276,14 +343,14 @@ export function apply(ctx: Context, config: Config): void {
     if (choice.mode === 'attach') {
       // The endpoint carries the client token; the child environment keeps it out of process listings.
       const attach = playwrightMcpLaunch({ mode: 'attach', endpoint: choice.endpoint }, { endpointInEnv: true })
-      return { args: attach.args, env: attach.env, close: choice.close }
+      return { args: attach.args, env: { ...attach.env, ...output }, close: choice.close }
     }
     if (choice.extensionMissing && !hinted) {
       // Reached only on launch: a route-2 attachment returned above, so it never logs the hint.
       hinted = true
       ctx.logger.warn(INSTALL_HINT)
     }
-    return { args: launch.args }
+    return { args: launch.args, env: output }
   }
   mountSessionMcp(ctx, {
     name: 'playwright-mcp',
@@ -292,6 +359,7 @@ export function apply(ctx: Context, config: Config): void {
     args: launch.args,
     env: launch.env,
     prepare,
+    admit: agent => admitsBrowserTools(agent, delegate),
     ...config.toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs: config.toolCallTimeoutMs },
   })
 }

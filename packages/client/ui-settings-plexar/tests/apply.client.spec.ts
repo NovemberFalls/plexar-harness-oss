@@ -222,6 +222,10 @@ describe('ui-settings-plexar apply', () => {
       ['Input', [['voiceInput', false]]],
     ])
     expect(groups[0]!.rows[0]!.name).toBe('Terminal commands')
+    // Use my Chrome only allows the person's Chrome when asked; the in-app browser is the default.
+    const chrome = groups[1]!.rows.find(row => row.id === 'useMyChrome')!
+    expect(chrome.name).toBe('Use my Chrome when I ask')
+    expect(chrome.description).toContain('when you ask it to')
     expect(groups.at(-1)!.rows[0]!.description).toContain('never leaves the machine')
   })
 

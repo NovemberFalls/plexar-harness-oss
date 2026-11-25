@@ -78,6 +78,7 @@
     "lib/types/update.js",
     "lib/types/auth-remote.js",
     "lib/types/models.js",
+    "lib/types/browser-agent.js",
     "lib/types/browser-bridge/*.js",
     "lib/typert.host.js",
     "lib/typert.host.d.ts",
