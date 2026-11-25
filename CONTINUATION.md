@@ -141,6 +141,52 @@ mount. Measured faster than Claude Code and Codex on the same tasks: local rig, 
 10. **Compaction backend** (`compaction-plexar`): rules-first pruning, a summary pass over user turns and decisions, chunked labelling of what to keep versus drop, instructions pinned, plus the `tool-session-query` search tool mounted so compacted-away history stays one search away. Gate: a recall test that plants facts early and asks for them after compaction.
 8. **Observe `config_option_update`** and mark it in the contract. `agent_thought_chunk` is observed.
 
+## Browser agent, Environment rail, Browser tab (2026-11-25, branch feat/in-app-browser, uncommitted)
+
+What landed:
+
+- **Browser tab for existing installs.** `packages/bundle/plexar/cordis.patch.yml` enables `ui-sidebar-browser` on every launch; the profile patch keeps its two lines.
+- **Browser agent.** New `browse` tool (`plexar-browse` row, spawn, one-shot, `maxDepth 1`, `agentRole: browser`, `toolFilter: { allow: [] }`, persona in the row). Only that child gets the Playwright tools, and it holds nothing else; the top-level agent and `subagent` children start no browser. `browse` takes `browser`: `in_app` (default: pane, else a launched browser, never the extension relay) or `my_chrome` (extension only if "Use my Chrome when I ask" is on and it attaches, else the call fails, no fallback). Snapshots go to `<os tmp>/plexar-playwright-mcp/<Session id>`, not cleaned up. `delegate` on the bridge row (default true) restores the old behaviour when false and hides `browse`. The in-app pane is keyed by the root Session id. Code: `packages/bundle/plexar/src/browser-agent.ts`, `src/browser-bridge/index.ts`.
+- **Environment rail.** `ui-layout` gains the `envbar` slot, a fourth 280px track, `envbarShown` and `openEnvbar`/`closeEnvbar`/`toggleEnvbar`. New package `packages/client/ui-environment` (workspace, branch via a Host method that resolves the folder from the Session id, context, background tasks), enabled in `web-app`. Toggle in the Session header; the choice is kept in `localStorage` key `plexar.envbar.shown`.
+
+Upstream lines touched, beyond the bundle and the two packages:
+
+- `packages/subagent/tool-subagent/src/index.ts` (+ test): `agentRole` config, set as `AgentOptions.subagentRole` on the child.
+- `packages/experimental/browser-use-runtime/src/mcp.ts` (+ test): `admit` option on `mountSessionMcp`; an agent not admitted starts no server.
+- `packages/llm/token-meter/src/client.ts` and new `context-occupancy.ts`: `contextOccupancy` moved here; `packages/client/ui-conversation/src/client/context-occupancy.ts` re-exports it.
+- Root `tsconfig.base.json`, `tsconfig.client.json`, `tsconfig.host.json`, `scripts/verify-package-readme-model-experience.ts`, `packages/api/remotes`, `pnpm-lock.yaml`: register the new package. `slot-catalog.ts` was regenerated and also picked up unrelated drift.
+
+Limits and decisions:
+
+- `browse` is one-shot, so no browser agent is resumed; the page survives between calls through the pane keyed by the root Session.
+- `feature-toggles`: `useMyChrome` and `inAppBrowser` are always known ids; an unknown `off` id is logged, not fatal. Shell panes are created with `focused(false)`. ui-environment resolves git from absolute PATH entries only and depends on zod.
+- Running the branch: the debug exe uses a staged runtime under `target/debug/plexar-runtime` when present; set `PLEXAR_HARNESS_ROOT` to the checkout to run its code (`apps/plexar-desktop/README.md`).
+- The Changes and Outputs sections are not in the rail: no client store holds them per Session.
+- The rail takes its 280px before the right panel, so the right panel shrinks first; when the window is too narrow the rail hides and `envbarShown` is unchanged. Branch refreshes on Session change and every 30 s while shown.
+- `pnpm run typecheck` needs `NODE_OPTIONS=--max-old-space-size=8192` on this machine (the default heap runs out in tsdown host). Do not run `pnpm run build` while others edit the tree.
+- Tests pass with fakes (vitest: ui-layout, ui-environment, plexar bundle, browser-use-runtime, subagent). Nothing was exercised against a live browser or the desktop window by an automated test.
+
+Left for human QA: the browser agent acting inside the pane over CDP (see Live smoke); `browser: my_chrome`; Browser tab appears on an existing `plexar-web` profile; the rail opens, closes and survives reload; `browse` opens a page and reports back; a second `browse` call finds the same pane in the desktop app; the other agents show no browser.
+
+## Live smoke
+
+Result: pass, with one step left for human QA. Driven in the real desktop window (debug build, `PLEXAR_HARNESS_ROOT` = the checkout, local Qwen model).
+
+Passed live:
+
+- The Web UI loads with all work built; the Browser card is on the Start page without editing the saved profile.
+- The native pane renders in place; example.com and iana.org load; back, forward and the address bar follow.
+- The pane refuses the app's own address and shows the error line.
+- ACL: the Web UI can call the pane commands; `host_status` is refused for it.
+- Environment rail: toggle in the Session header, 280px rail with Workspace, Branch (master) and Context; with the right Sidebar open all three columns show and the centre keeps its 400px minimum.
+- A pane opened while the window is minimised loads (after the `focused(false)` fix).
+- `browse`: the main agent delegates, the Session shows "1 subagent", the answer comes back.
+- Default `browse` call with "Use my Chrome" on: the shell gets `browser.ensure`, an agent pane is created for the root Session within 4 s, the agent-opened event arrives and a Browser tab appears. The extension relay is not used.
+
+Bugs the smoke found, all fixed and re-checked: the Web UI failed to load (zod missing from ui-environment); Branch was always empty; the pane was dead when created minimised; the Features plugin failed on an unknown `off` id with a stale saved feature table (which silently sent `browse` turns to the person's Chrome).
+
+Not verified live (human QA): the browser agent attaching to the pane over CDP and acting inside it. The test rig gives the main webview a debugging port through `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, and WebView2 applies that to the panes too, so in the rig the pane has no port of its own and the agent falls back to a launched browser after 15 s. Also not exercised: `browser: my_chrome`, tab switching hiding the pane, popups, sign-out and sign-in from the loading page.
+
 ## Telemetry
 
 Every run today is in `C:\Code\Personal\plexar-telemetry\runs\dispatch-2026-09-22.jsonl` under run ids starting

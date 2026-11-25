@@ -16,6 +16,8 @@ cargo build --release  # release build, no console window
 
 The checkout the app runs is `PLEXAR_HARNESS_ROOT`, else the checkout it was built from. Sessions start in the user's home folder; the Web UI's workspace picker chooses the project.
 
+The debug exe uses a staged runtime under `target/debug/plexar-runtime` when it exists. To run the checkout's code instead, set `PLEXAR_HARNESS_ROOT` to the checkout.
+
 ## Installer
 
 `powershell -File build.ps1` builds the Windows installer with a bundled Node and runtime, signs it for the updater and writes `latest.json`; [`INSTALLER.md`](INSTALLER.md) covers the layout, first-run profile setup, PATH, and publishing.
