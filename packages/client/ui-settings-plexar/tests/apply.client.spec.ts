@@ -214,7 +214,7 @@ describe('ui-settings-plexar apply', () => {
     const groups = face.hooks.features.getSnapshot().groups
     expect(groups.map(group => [group.title, group.rows.map(row => [row.id, row.enabled])])).toEqual([
       ['Coding', [['shell', true], ['files', false]]],
-      ['Web', [['webSearch', true], ['browser', true], ['useMyChrome', true]]],
+      ['Web', [['webSearch', true], ['browser', true], ['useMyChrome', true], ['inAppBrowser', true]]],
       ['Helper agents', [['subagents', true], ['workflows', true]]],
       ['Planning', [['todos', true], ['goals', true]]],
       ['Background work', [['jobs', true], ['skills', true]]],

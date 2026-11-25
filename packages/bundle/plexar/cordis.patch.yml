@@ -191,6 +191,8 @@
 # "Use my Chrome" (Features switch useMyChrome, on by default) connects each session to the
 # person's Chrome through the Plexar Browser Bridge extension; without it within
 # connectTimeoutMs, a visible Chromium window is launched. PLEXAR_BROWSER_HEADLESS=1 hides that window.
+# Route order per Session: 1. the person's Chrome (useMyChrome); 2. the in-app browser pane in the
+# desktop app (inAppBrowser); 3. the launched Chromium window.
 - insert:
     - id: plexar-browser-use
       name: '@deepseek-ai/dsh-browser-use'
@@ -261,6 +263,8 @@
           skills: [skill]
           # No tools: plexar-browser-bridge reads this id to choose the person's Chrome or its own window.
           useMyChrome: []
+          # No tools: plexar-browser-bridge reads this id to choose the in-app browser pane.
+          inAppBrowser: []
     - id: plexar-command-approval
       name: '@plexar/dsh-plexar/command-approval'
       config:
