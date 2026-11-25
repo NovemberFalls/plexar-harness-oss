@@ -16,6 +16,7 @@
  * @module @plexar/dsh-plexar/browser-bridge
  */
 
+import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -24,6 +25,7 @@ import type { SessionMcpLaunch } from '@deepseek-ai/dsh-experimental-browser-use
 import { playwrightMcpLaunch } from '@deepseek-ai/dsh-experimental-browser-use-playwright-mcp'
 import type {} from '@deepseek-ai/dsh-settings'
 import { extensionInstalled, findChrome, openInBrowser } from './chrome.ts'
+import { attachInApp, IN_APP_BROWSER_FEATURE, inAppEndpoint } from './inapp.ts'
 import { CdpRelayServer } from './relay.ts'
 import type { RelayClient } from './relay.ts'
 
@@ -52,6 +54,8 @@ const CLIENT_NAME = 'Plexar Harness'
 export interface Config {
   /** Milliseconds to wait for the extension before launching the agent's own browser. */
   connectTimeoutMs: number
+  /** Milliseconds to wait for the desktop shell's in-app pane before launching the agent's own browser. */
+  inAppTimeoutMs: number
   /**
    * Plexar Browser Bridge ids in preference order; the first one installed in any Chrome or Edge profile
    * supplies the connect page and the only origin allowed on /extension.
@@ -67,6 +71,7 @@ export interface Config {
 
 export const Config: z<Partial<Config>, Config> = z.object({
   connectTimeoutMs: z.natural().min(1).default(20000),
+  inAppTimeoutMs: z.natural().min(1).default(15000),
   extensionIds: z.array(z.string().pattern(/^[a-p]{32}$/u)).min(1)
     .default([PLEXAR_BRIDGE_STORE_EXTENSION_ID, PLEXAR_BRIDGE_EXTENSION_ID]),
   headless: z.boolean().default(false),
@@ -172,20 +177,30 @@ export type BrowserChoice =
  * @param options.installedExtensionId - the id of the installed extension, or undefined; consulted only while the feature is on.
  * @param options.hub - the process's hub; not used when the feature is off or no extension is installed.
  * @param options.signal - aborts the wait and rethrows the abort reason.
- * @returns an attachment owning the Session's relay client, or launch with whether the extension was missed.
+ * @param options.inApp - the in-app pane route, consulted only when the extension did not attach.
+ * @returns an attachment owning the Session's relay client or pane, or launch with whether the extension was missed.
  */
 export async function chooseBrowser(options: {
   useMyChrome: boolean
   installedExtensionId: () => string | undefined
   hub: Pick<BridgeHub, 'attach'>
   signal: AbortSignal
+  inApp?: () => Promise<{ endpoint: string; close: () => void } | undefined>
 }): Promise<BrowserChoice> {
-  if (!options.useMyChrome) return { mode: 'launch', extensionMissing: false }
-  const extensionId = options.installedExtensionId()
-  if (extensionId === undefined) return { mode: 'launch', extensionMissing: true }
-  const client = await options.hub.attach(extensionId, options.signal)
-  if (client === undefined) return { mode: 'launch', extensionMissing: true }
-  return { mode: 'attach', endpoint: client.endpoint, close: client.close }
+  let extensionMissing = false
+  if (options.useMyChrome) {
+    const extensionId = options.installedExtensionId()
+    if (extensionId === undefined) {
+      extensionMissing = true
+    } else {
+      const client = await options.hub.attach(extensionId, options.signal)
+      if (client !== undefined) return { mode: 'attach', endpoint: client.endpoint, close: client.close }
+      extensionMissing = true
+    }
+  }
+  const pane = await options.inApp?.()
+  if (pane !== undefined) return { mode: 'attach', endpoint: pane.endpoint, close: pane.close }
+  return { mode: 'launch', extensionMissing }
 }
 
 /**
@@ -197,6 +212,23 @@ export function useMyChromeOn(forms: readonly { ns: string; value: unknown }[] |
   const value = forms?.find(form => form.ns === FEATURE_TOGGLES_NS)?.value
   const off = typeof value === 'object' && value !== null && 'off' in value ? value.off : undefined
   return !(Array.isArray(off) && off.includes(USE_MY_CHROME_FEATURE))
+}
+
+/**
+ * Whether the person left "In-app browser" on; true when the Features plugin or settings are absent.
+ * @param forms - live settings forms (`settings.describe()`), or undefined without a settings service.
+ * @returns false only when the `plexar-feature-toggles` `off` setting lists `inAppBrowser`.
+ */
+export function inAppBrowserOn(forms: readonly { ns: string; value: unknown }[] | undefined): boolean {
+  const value = forms?.find(form => form.ns === FEATURE_TOGGLES_NS)?.value
+  const off = typeof value === 'object' && value !== null && 'off' in value ? value.off : undefined
+  return !(Array.isArray(off) && off.includes(IN_APP_BROWSER_FEATURE))
+}
+
+/** The Session id when the agent exposes one the shell can key a pane by, else a fresh random id. */
+function paneSessionId(agent: unknown): string {
+  const id = (agent as { session?: { header?: { id?: unknown } } } | undefined)?.session?.header?.id
+  return typeof id === 'string' && id.length > 0 && id.length <= 128 ? id : randomUUID()
 }
 
 /**
@@ -223,12 +255,23 @@ export function apply(ctx: Context, config: Config): void {
     }),
   })
   ctx.effect(() => () => { hub.stop() }, 'plexar-browser-bridge.hub')
-  const prepare = async (_agent: unknown, signal: AbortSignal): Promise<SessionMcpLaunch> => {
+  const prepare = async (agent: unknown, signal: AbortSignal): Promise<SessionMcpLaunch> => {
+    const paneEndpoint = inAppEndpoint(process.env)
+    const inApp = !unattended && paneEndpoint !== undefined && inAppBrowserOn(ctx.get('settings')?.describe())
+      ? () => attachInApp({
+        endpoint: paneEndpoint,
+        session: paneSessionId(agent),
+        timeoutMs: config.inAppTimeoutMs,
+        signal,
+        write: (line) => { process.stdout.write(line) },
+      })
+      : undefined
     const choice = await chooseBrowser({
       useMyChrome: !unattended && useMyChromeOn(ctx.get('settings')?.describe()),
       signal,
       installedExtensionId: () => config.extensionIds.find(id => extensionInstalled(id)),
       hub,
+      ...inApp === undefined ? {} : { inApp },
     })
     if (choice.mode === 'attach') {
       // The endpoint carries the client token; the child environment keeps it out of process listings.
@@ -236,6 +279,7 @@ export function apply(ctx: Context, config: Config): void {
       return { args: attach.args, env: attach.env, close: choice.close }
     }
     if (choice.extensionMissing && !hinted) {
+      // Reached only on launch: a route-2 attachment returned above, so it never logs the hint.
       hinted = true
       ctx.logger.warn(INSTALL_HINT)
     }
