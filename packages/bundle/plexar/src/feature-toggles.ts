@@ -16,7 +16,7 @@
 
 import type { Context, Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { scopeOf } from '@deepseek-ai/dsh-scope'
+import { denyForAgent } from './tool-scaffold.ts'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-settings'
@@ -74,10 +74,7 @@ export function apply(ctx: Context, config: Config): void {
     // The setting changed after load; an unknown id is reported here rather than failing agent creation.
     const { tools: hidden, unknown } = hiddenTools(features, config.off.get() ?? [])
     if (unknown.length > 0) ctx.logger.error(`off names unknown feature ${unknown.join(', ')}; its tools stay visible`)
-    const scope = scopeOf(agent.ctx)
-    // restrict() masks only global tools; a tool registered in the agent's own scope throws.
-    const visible = hidden.filter(tool => ctx.tools.get(tool) !== undefined && agent.ctx.tools.get(tool, scope) !== undefined)
-    if (visible.length > 0) agent.ctx.tools.restrict({ deny: visible })
+    denyForAgent(agent.ctx, hidden)
     return undefined
   })
 }

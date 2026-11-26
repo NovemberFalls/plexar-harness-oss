@@ -236,7 +236,11 @@
           allow: []
         description: >-
           Hand a browsing goal to the browser agent. It opens pages, clicks, types, reads and reports
-          back what it found or did. Give it the goal, the URL if known, and what to report.
+          back what it found or did. Give it the goal, the URL if known, and what to report. The
+          page stays open between calls, so use this again for any follow-up on it (search for
+          something, click a link, fill a form, scroll, read more), and for looking things up on the
+          web. Each call starts a new browser agent that knows nothing of earlier calls: say what page
+          is open and what to do on it.
         variant:
           parameter: browser
           description: >-
@@ -365,6 +369,9 @@
       config:
         toolProfile: !!js process.env.PLEXAR_TOOL_PROFILE ?? 'lean'
         repairHints: true
+        # web_search has no provider here (web-search-deepseek is off), and the Web presets mount
+        # tool-web in their own nested rows, which the `search: false` patch above does not reach.
+        deny: [web_search]
     # File tools outside the session workspace ask first, in every permission mode
     # including full access. Shell commands are not fenced (no OS sandbox).
     - id: plexar-workspace-fence

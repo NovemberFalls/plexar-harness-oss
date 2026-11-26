@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { loadOverlayPatches } from '@deepseek-ai/dsh-app-boot'
 import type { SessionMcpOptions } from '@deepseek-ai/dsh-experimental-browser-use-runtime/mcp'
-import { BROWSE_TOOL, BROWSER_AGENT_ROLE, browserRoute, MY_CHROME_BROWSER, IN_APP_BROWSER, RootPanes, rootSessionId } from '../src/browser-agent.ts'
+import { BROWSE_TOOL, BROWSER_AGENT_ROLE, browserRoute, deniedTools, MY_CHROME_BROWSER, IN_APP_BROWSER, RootPanes, rootSessionId, UNSAFE_BROWSER_TOOLS } from '../src/browser-agent.ts'
 import { apply, CHROME_NOT_CONNECTED_MESSAGE, CHROME_OFF_MESSAGE, chooseBrowser, Config, OUTPUT_DIR_NAME } from '../src/browser-bridge/index.ts'
 import { INAPP_CDP_ENV } from '../src/browser-bridge/inapp.ts'
 import { Config as ScaffoldConfig } from '../src/tool-scaffold.ts'
@@ -139,7 +139,7 @@ describe('browser agent', () => {
     const child = bridge.create(fakeAgent('child', { subagentDepth: 1 }, 'root'))
     expect(bridge.admits(top)).toBe(true)
     expect(bridge.admits(child)).toBe(true)
-    expect(top.denied).toEqual([BROWSE_TOOL])
+    expect(top.denied).toEqual([BROWSE_TOOL, ...UNSAFE_BROWSER_TOOLS])
   })
 
   it('keys the in-app pane by the root Session and releases it when the root agent is disposed', async () => {
@@ -281,7 +281,8 @@ describe('the `browse` row', () => {
     expect(row?.config).toMatchObject({ provider: 'spawn', toolName: BROWSE_TOOL, maxDepth: 1, agentRole: BROWSER_AGENT_ROLE })
     expect(row?.config['persona']).toBe(PERSONA)
     expect(row?.config['variant']).toMatchObject({ parameter: 'browser', values: [IN_APP_BROWSER, MY_CHROME_BROWSER] })
-    expect(row?.config['description']).toBe('Hand a browsing goal to the browser agent. It opens pages, clicks, types, reads and reports back what it found or did. Give it the goal, the URL if known, and what to report.')
+    expect(row?.config['description']).toContain('Hand a browsing goal to the browser agent.')
+    expect(row?.config['description']).toContain('The page stays open between calls')
   })
 
   it('starts a fresh one-shot browser agent that holds no inherited tool', () => {
@@ -297,5 +298,20 @@ describe('the `browse` row', () => {
 
   it('enables the Browser tab for every profile', () => {
     expect(JSON.stringify(rows)).toMatch(/\{"id":"ui-sidebar-browser","disabled":false\}/u)
+  })
+})
+
+describe('unsafe browser tools', () => {
+  const unsafe = 'mcp__playwright-mcp__browser_run_code_unsafe'
+
+  it('names the Playwright snippet runner', () => {
+    expect(UNSAFE_BROWSER_TOOLS).toEqual([unsafe])
+  })
+
+  it('is denied on every agent that holds the browser tools', () => {
+    expect(deniedTools({ options: { subagentRole: BROWSER_AGENT_ROLE } }, true)).toContain(unsafe)
+    expect(deniedTools({ options: {} }, false)).toEqual([BROWSE_TOOL, unsafe])
+    // With delegation on, an agent without the browser role holds no browser tools at all.
+    expect(deniedTools({ options: {} }, true)).toEqual([])
   })
 })

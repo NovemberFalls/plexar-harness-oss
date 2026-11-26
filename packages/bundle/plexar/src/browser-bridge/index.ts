@@ -27,13 +27,13 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { scopeOf } from '@deepseek-ai/dsh-scope'
 import z from '@deepseek-ai/schemastery'
 import { mountSessionMcp } from '@deepseek-ai/dsh-experimental-browser-use-runtime/mcp'
 import type { SessionMcpLaunch } from '@deepseek-ai/dsh-experimental-browser-use-runtime/mcp'
 import { playwrightMcpLaunch } from '@deepseek-ai/dsh-experimental-browser-use-playwright-mcp'
 import type {} from '@deepseek-ai/dsh-settings'
 import { admitsBrowserTools, browserRoute, deniedTools, RootPanes, rootSessionId } from '../browser-agent.ts'
+import { denyForAgent } from '../tool-scaffold.ts'
 import { extensionInstalled, findChrome, openInBrowser } from './chrome.ts'
 import { attachInApp, IN_APP_BROWSER_FEATURE, inAppEndpoint } from './inapp.ts'
 import { CdpRelayServer } from './relay.ts'
@@ -307,11 +307,8 @@ export function apply(ctx: Context, config: Config): void {
   ctx.on('agent/disposed', ({ agent }) => { panes.rootDisposed(agent.session.header.id) })
   ctx.on('agent/created', ({ agent }) => {
     panes.rootCreated(agent.session.header.id)
-    const scope = scopeOf(agent.ctx)
-    // restrict() masks only global tools; a tool registered in the agent's own scope throws.
-    const visible = deniedTools(agent, delegate)
-      .filter(tool => ctx.tools.get(tool) !== undefined && agent.ctx.tools.get(tool, scope) !== undefined)
-    if (visible.length > 0) agent.ctx.tools.restrict({ deny: [...visible] })
+    // Global (headless) or preset-scoped (Web) tools, and the preset's per-agent `subagent`.
+    denyForAgent(agent.ctx, deniedTools(agent, delegate))
     return undefined
   })
   const prepare = async (agent: Agent, signal: AbortSignal): Promise<SessionMcpLaunch> => {

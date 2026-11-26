@@ -63,14 +63,22 @@ export function browserRoute(agent: Pick<Agent, 'options'>, delegate: boolean): 
 }
 
 /**
+ * Browser MCP tools no agent may hold. `browser_run_code_unsafe` runs its snippet in the MCP server's
+ * Node process: its `vm` wrapper is escaped through the `page` object, which reaches `process`, the
+ * file system and `child_process` with no command approval. A page's text could steer the agent to it.
+ */
+export const UNSAFE_BROWSER_TOOLS: readonly string[] = ['mcp__playwright-mcp__browser_run_code_unsafe']
+
+/**
  * Tool names to deny on a new agent so its tool set matches the `delegate` setting.
  * @param agent - the new agent.
  * @param delegate - the bridge's `delegate` setting.
  * @returns `browse` for every agent when `delegate` is off; the delegation tools for a browser agent; else none.
+ *   An agent that holds the browser tools is also denied {@link UNSAFE_BROWSER_TOOLS}.
  */
 export function deniedTools(agent: Pick<Agent, 'options'>, delegate: boolean): readonly string[] {
-  if (!delegate) return [BROWSE_TOOL]
-  return isBrowserAgent(agent) ? BROWSER_AGENT_DENY : []
+  if (!delegate) return [BROWSE_TOOL, ...UNSAFE_BROWSER_TOOLS]
+  return isBrowserAgent(agent) ? [...BROWSER_AGENT_DENY, ...UNSAFE_BROWSER_TOOLS] : []
 }
 
 /**
