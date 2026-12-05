@@ -100,5 +100,5 @@ test('cordis.patch.yml: the plexar provider exists only without a BYO endpoint',
   assert.deepEqual(Object.keys(rig), ['plexar', 'byo']);
   assert.equal(rig.plexar.baseURL, 'https://rig.example/v1');
   assert.equal(rig.plexar.apiKeyEnv, 'PLEXAR_HARNESS_KEY');
-  assert.deepEqual(rig.plexar.models.map(m => m.id), ['Qwen/Qwen3.6-35B-A3B', 'prism-ml/Ternary-Bonsai-2-27B']);
+  assert.deepEqual(rig.plexar.models.map(m => m.id), ['Qwen/Qwen4-35B-A3B', 'prism-ml/Ternary-Bonsai-2-27B']);
 });

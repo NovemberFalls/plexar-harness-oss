@@ -7,7 +7,7 @@
 # Env:
 #   PLEXAR_HARNESS_KEY  bearer key minted by the rig (required off-loopback)
 #   PLEXAR_RIG_URL      rig base, default https://llm.plexar.tech
-#   PLEXAR_MODEL        served_model_name, default Qwen/Qwen3.6-35B-A3B
+#   PLEXAR_MODEL        served_model_name, default Qwen/Qwen4-35B-A3B
 #   PLEXAR_BYO_BASE_URL own OpenAI-compatible /v1 base; set = no Plexar sign-in, rig rows off
 #   PLEXAR_BYO_API_KEY  key for that endpoint (the launcher sends a placeholder when unset)
 #   PLEXAR_BYO_MODEL    model id served there (required with PLEXAR_BYO_BASE_URL)
@@ -38,8 +38,8 @@
         // also the whole list when the variable is absent (offline start, developer key).
         const models = (() => {
           const known = {
-            'Qwen/Qwen3.6-35B-A3B': {
-              name: 'Qwen3.6 35B', input: ['text', 'image'], contextWindow: 262144, maxTokens: 65536,
+            'Qwen/Qwen4-35B-A3B': {
+              name: 'Qwen4 35B', input: ['text', 'image'], contextWindow: 262144, maxTokens: 65536,
               compat: { thinkingFormat: 'qwen-chat-template' }, reasoningEfforts: { off: null, high: 'high' },
             },
             'prism-ml/Ternary-Bonsai-2-27B': { name: 'Bonsai 2 27B', input: ['text', 'image'], contextWindow: 131072, maxTokens: 32768 },
@@ -86,7 +86,7 @@
 - id: agent-default-model
   config:
     provider: !!js "process.env.PLEXAR_BYO_BASE_URL ? 'byo' : 'plexar'"
-    model: !!js "process.env.PLEXAR_BYO_BASE_URL ? process.env.PLEXAR_BYO_MODEL : process.env.PLEXAR_MODEL ?? 'Qwen/Qwen3.6-35B-A3B'"
+    model: !!js "process.env.PLEXAR_BYO_BASE_URL ? process.env.PLEXAR_BYO_MODEL : process.env.PLEXAR_MODEL ?? 'Qwen/Qwen4-35B-A3B'"
 
 # ---- persona ------------------------------------------------------------------
 - id: system-prompt

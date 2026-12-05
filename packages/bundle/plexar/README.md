@@ -26,7 +26,7 @@ pnpm dsh --profile plexar "run the tests"
 pnpm dsh --profile plexar --json "summarize this repo" > events.jsonl
 ```
 
-`PLEXAR_RIG_URL` overrides `https://llm.plexar.tech`; `PLEXAR_MODEL` overrides `Qwen/Qwen3.6-35B-A3B`.
+`PLEXAR_RIG_URL` overrides `https://llm.plexar.tech`; `PLEXAR_MODEL` overrides `Qwen/Qwen4-35B-A3B`.
 
 ## What is switched off
 
