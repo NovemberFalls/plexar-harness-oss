@@ -127,6 +127,8 @@ Limits: the mark is an agent option, not a tool filter by name, because the filt
 
 The bundle's own `cordis.patch.yml` carries a row `ui-sidebar-browser` with `disabled: false`, applied on every launch below the user's own patch. `web-app` leaves that tab off except for the `desktop` profile, and `profiles/plexar-web.patch.yml` is copied only on a profile's first install, so existing `plexar-web` profiles had no Browser tab. The profile patch keeps its two lines.
 
+The Web UI saves the default model into the `plexar-web` profile patch, which updates keep. On every launch, `cli/setup.mjs` resets a saved `plexar` default model that the bundle's model table no longer lists to the table's first model, so a model the rig retires cannot strand updated installs on a 404.
+
 ## Skills
 
 `skills/<name>/SKILL.md` bundles mount through the `skill-filesystem` `customSkillDirs` row. The ten

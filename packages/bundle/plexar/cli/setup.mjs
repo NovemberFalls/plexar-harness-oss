@@ -10,6 +10,9 @@
  * Idempotent like `install.ps1`: an existing profile keeps its sessions; its `link:` plugins are
  * re-pointed at this runtime (a directory junction replaces pnpm's link); the shipped patch is
  * re-copied, except plexar-web's after its first install, since the Web UI saves settings there.
+ * In that kept plexar-web patch, a saved `plexar` default model the bundle no longer serves (a model
+ * the rig retired) is reset to the bundle's primary model, so an update can never leave the Web UI
+ * defaulting to a model id the rig rejects.
  * The Plexar desktop app runs `profiles` at every launch of an installed copy; the NSIS installer
  * hooks run `install` and `uninstall`.
  */
@@ -32,6 +35,31 @@ export function linkedPackages(profile) {
   const common = ['packages/bundle/plexar'];
   if (profile !== 'plexar-web') return common;
   return [...common, 'packages/client/ui-brand-plexar', 'packages/client/ui-settings-plexar', 'packages/experimental/voice-input-bundle'];
+}
+
+/**
+ * Model ids in the bundle's `plexar` route table, in order; the first is the primary model.
+ * @param {string} root - the harness runtime root.
+ * @returns {string[]}
+ */
+export function servedModels(root) {
+  const text = readFileSync(join(root, 'packages/bundle/plexar/cordis.patch.yml'), 'utf8');
+  const table = /const known = \{([\s\S]*?)\n\s*\};/.exec(text);
+  if (table === null) throw new Error('packages/bundle/plexar/cordis.patch.yml has no `const known = {...}` model table');
+  return [...table[1].matchAll(/^\s*'([^']+)': \{/gm)].map(match => match[1]);
+}
+
+/**
+ * Reset a saved `plexar` default model that `served` does not list to `served[0]`.
+ * @param {string} patchText - a profile's cordis.patch.yml text.
+ * @param {string[]} served - {@link servedModels}.
+ * @returns {string} the text, unchanged when the saved model is served, a BYO model, or absent.
+ */
+export function repairDefaultModel(patchText, served) {
+  return patchText.replace(
+    /(- id: agent-default-model\n(?:[ \t]+.*\n)*?[ \t]+provider: plexar\n(?:[ \t]+.*\n)*?[ \t]+model: )(['"]?)([^'"\n]+)\2([ \t]*\n)/,
+    (whole, head, quote, model, tail) => (served.includes(model) ? whole : `${head}${served[0]}${tail}`),
+  );
 }
 
 function readJson(path) {
@@ -85,7 +113,16 @@ export function setupProfiles({ root = harnessRoot(), home = process.env.DSH_HOM
     writeFileSync(manifestPath, JSON.stringify(manifest, undefined, 2) + '\n');
     const patch = join(root, 'packages/bundle/plexar/profiles', `${profile}.patch.yml`);
     const appOwned = profile === 'plexar-web';
-    if ((fresh || !appOwned) && existsSync(patch)) copyFileSync(patch, join(dir, 'cordis.patch.yml'));
+    const target = join(dir, 'cordis.patch.yml');
+    if ((fresh || !appOwned) && existsSync(patch)) copyFileSync(patch, target);
+    else if (appOwned && existsSync(target)) {
+      const saved = readFileSync(target, 'utf8');
+      const repaired = repairDefaultModel(saved, servedModels(root));
+      if (repaired !== saved) {
+        writeFileSync(target, repaired);
+        log(`profile ${profile}: retired default model reset`);
+      }
+    }
     log(`profile ${profile} ready`);
   }
 }
