@@ -127,7 +127,8 @@ export async function preflight(key, env = process.env) {
 
 /**
  * Run the ACP profile after the checks above.
- * @param {string[]} argv - arguments after `acp` (`--no-preflight` is the only one recognized)
+ * @param {string[]} argv - arguments after `acp`. `--no-preflight` is consumed here; every other
+ *   argument is forwarded to the profile, so `--patch <file>` layers a cordis overlay over it.
  */
 export async function launchAcp(argv) {
   const [major, minor] = process.versions.node.split('.').map(Number);
@@ -138,7 +139,8 @@ export async function launchAcp(argv) {
   if (!key) fail('key_missing', 'PLEXAR_HARNESS_KEY is not set; request a Plexar Harness key from your Plexar admin');
   ensureProfile();
   if (!argv.includes('--no-preflight') && process.env.PLEXAR_HARNESS_PREFLIGHT !== '0') await preflight(key);
-  const { argv: command, env } = dshCommand(['--profile', PROFILE]);
+  const forwarded = argv.filter((a) => a !== '--no-preflight');
+  const { argv: command, env } = dshCommand(['--profile', PROFILE, ...forwarded]);
   const child = spawn(command[0], command.slice(1), { env, stdio: 'inherit', windowsHide: true });
   child.on('exit', (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
 }

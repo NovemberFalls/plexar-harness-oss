@@ -96,6 +96,7 @@ const HELP = `Usage: plexar-harness [options] [prompt]
   plexar-harness web            open the browser UI (--port N, --no-open)
   plexar-harness login          sign in to Plexar (--no-browser for a pasted code)
   plexar-harness logout         sign out and remove the stored key
+  plexar-harness doctor         show the rig, the key's state and which credentials are set (--json)
 
 Options:
   -p, --print         run one turn non-interactively and exit
@@ -109,6 +110,7 @@ Options:
       --timings       show startup phase times and per-turn first-token time and rate
                       (also PLEXAR_HARNESS_TIMINGS=1)
       --cwd <dir>     workspace folder (default: current folder)
+      --patch <file>  cordis overlay for this run, repeatable; forwarded to the profile
   -v, --version       print the version
   -h, --help          print this help
 `;
@@ -160,6 +162,7 @@ function parseCli() {
       'no-thinking': { type: 'boolean' },
       timings: { type: 'boolean' },
       cwd: { type: 'string' },
+      patch: { type: 'string', multiple: true },
       version: { type: 'boolean', short: 'v' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -450,7 +453,7 @@ export class App {
   }
 
   async startRuntime() {
-    const runtime = this.runtimeFactory({ workspace: this.workspace });
+    const runtime = this.runtimeFactory({ workspace: this.workspace, patches: this.args.patch });
     runtime.on('update', (sessionId, update) => {
       if (runtime === this.runtime && sessionId === this.sessionId && !this.quiet) this.renderer.update(update);
     });
@@ -891,6 +894,7 @@ if (isMain && process.argv[2] === 'export') runExport(process.argv.slice(3));
 if (isMain && process.argv[2] === 'login') process.exit(await login({ noBrowser: process.argv.includes('--no-browser') }));
 if (isMain && process.argv[2] === 'logout') process.exit(await logout());
 if (isMain && process.argv[2] === 'update') process.exit(runUpdate());
+if (isMain && process.argv[2] === 'doctor') process.exitCode = await (await import('./doctor.mjs')).runDoctor(process.argv.slice(3));
 if (isMain && process.argv[2] === 'eval') process.exit(await (await import('./eval.mjs')).runEval(process.argv.slice(3)));
 
 /**

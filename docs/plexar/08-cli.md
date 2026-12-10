@@ -9,6 +9,7 @@ Source: `packages/bundle/plexar/cli/`. Plain Node ESM; the only runtime dependen
 | `plexar-harness.mjs` | Entry point: argument parsing, the input loop, slash commands, permission prompts |
 | `acp.mjs` | `HarnessRuntime`: spawns the profile and speaks JSON-RPC 2.0, one frame per line, on the child's stdio |
 | `auth.mjs` | PKCE sign-in against the rig, `login`/`logout`, and the entitlement gate the launcher runs before starting any Host |
+| `doctor.mjs` | `doctor`: the resolved rig URL, where the key came from, the rig's verdict on it, and which credentials are set -- never a value |
 | `credentials.mjs` | `resolveKey()` and the OS credential store entry (service "Plexar Harness", user "default"), shared with the desktop app |
 | `render.mjs` | Draws each `session/update` kind; `style` ANSI helpers |
 | `logo.mjs` | The launch header (three lines: version; the model as a light-orange badge · effort; folder — the mode lives in the status line) and the attention mark (an exclamation mark in a hexagon, orange gradient) shown only on the folder-trust screen |
@@ -21,7 +22,7 @@ Source: `packages/bundle/plexar/cli/`. Plain Node ESM; the only runtime dependen
 1. Install the profiles and put the launcher on your PATH: `powershell -File packages/bundle/plexar/profiles/install.ps1`. The script is idempotent. It adds `packages/bundle/plexar/cli` to the user `Path` once.
 2. Open a new terminal, then run `plexar-harness login` to sign in, then `plexar-harness` in any folder. The command is not `plexar`, because that name belongs to the Plexar Framework CLI.
 
-Requirements: Node `^22.19 || >=24`, `pnpm install` done in the checkout. `-p` and `acp` run the entitlement gate before starting and exit 1 with a message when it fails (see "Sign-in" below); the interactive client instead checks it in place and never exits, signing in inside the harness itself. `login`, `logout`, `update`, `--help` and `--version` skip the gate. `PLEXAR_HARNESS_KEY` is a developer fallback used only when the OS credential store holds no key, since a stored real sign-in must never be shadowed by a stale shared key.
+Requirements: Node `^22.19 || >=24`, `pnpm install` done in the checkout. `-p` and `acp` run the entitlement gate before starting and exit 1 with a message when it fails (see "Sign-in" below); the interactive client instead checks it in place and never exits, signing in inside the harness itself. `login`, `logout`, `update`, `doctor`, `--help` and `--version` skip the gate (`doctor` must answer while signed out, since that is when it is needed). `PLEXAR_HARNESS_KEY` is a developer fallback used only when the OS credential store holds no key, since a stored real sign-in must never be shadowed by a stale shared key.
 
 ## Usage
 
@@ -38,6 +39,7 @@ plexar-harness eval           run the built-in task suite and score it (--list, 
 plexar-harness web            open the browser UI (--port N, --no-open)
 plexar-harness login          sign in to Plexar (--no-browser for a pasted code)
 plexar-harness logout         sign out and remove the stored key
+plexar-harness doctor         report the rig, the key's state and which credentials are set (--json)
 ```
 
 | Flag | Effect |
@@ -52,6 +54,7 @@ plexar-harness logout         sign out and remove the stored key
 | `--no-thinking` | Collapse thinking to one `✻ thinking…` line per block. |
 | `--timings` | Show startup phase times and, per turn, first-token time and output rate (also `PLEXAR_HARNESS_TIMINGS=1`). See "Timings". |
 | `--cwd <dir>` | Workspace folder. Default: the current folder. |
+| `--patch <file>` | A cordis overlay layered over the profile for this run, repeatable, resolved against the workspace. Forwarded to the profile as `dsh --patch`, which is also how `plexar-harness acp --patch <file>` and `plexar-harness web --patch <file>` take it. |
 | `-v`, `--version` | Print the bundle version. |
 | `-h`, `--help` | Print usage. |
 
@@ -102,7 +105,9 @@ Plexar follows the Claude Code model: there is no OS sandbox, and shell commands
 | `auto-edit` | `workspace-write` | Ask, unless allowlisted | Free inside the folder; ask outside it |
 | `full-access` | `danger-full-access` | Never ask | Never ask |
 
-A command runs without asking when every part of it (split on `&&`, `||`, `;`, `|`) starts with an allowed prefix and it has no redirection (`<`, `>`) or command substitution. The shipped allowlist is read-only and test commands (`ls`, `cat`, `grep`, `git status`, `git diff`, `git log`, `pytest`, `npm test`, `Get-ChildItem`, …), set in `cordis.patch.yml` under `plexar-command-approval`. `/allow <prefix>` adds a prefix for the current session (in memory; it ends with the process); `/allow` alone lists both. The permission presets load with `shellConfinement: none`, so their sandbox value governs only the edit and write tools.
+A command runs without asking when every part of it (split on `&&`, `||`, `;`, `|`) starts with an allowed prefix and it has no redirection (`<`, `>`) or command substitution. The shipped allowlist is read-only and test commands (`ls`, `cat`, `grep`, `git status`, `git diff`, `git log`, `pytest`, `npm test`, `Get-ChildItem`, …), set in `cordis.patch.yml` under `plexar-command-approval`. `/allow <prefix>` adds a prefix for the current session (in memory; it ends with the process); `/allow` alone lists both.
+
+Two properties of that matching decide whether a headless caller gets through, since it has nobody to answer the prompt and so auto-denies. A prefix matches from the start of a segment, so `git log` allows `git log --oneline` but not `git -C <dir> log`: a global option before the verb never matches, which keeps a prefix from reaching a repository outside the workspace but also means a caller must run git from the directory it means. And any redirection or command substitution makes a command ask whatever its prefix, so `git log > out.txt` asks while `git log` does not -- a caller that writes its output to a file should pass the path to the tool instead of redirecting in the shell. The permission presets load with `shellConfinement: none`, so their sandbox value governs only the edit and write tools.
 
 The prompt shows the current mode (`auto-edit ›`). Shift+Tab cycles modes, and the change applies to the open session before its next turn. `/mode <id>` switches immediately. A switch runs the harness `/permission <preset>` command on the current session, so it takes effect without a restart and is recorded in the session log. `/new` and `/resume` apply the selected mode to the session they open. The choice is saved as the default for later launches.
 
@@ -190,6 +195,46 @@ Each invocation appends one JSON line, `{model, results: [{id, pass, ms, exit, a
 |---|---|
 | `0` | Interactive session ended normally, or `-p` finished with `end_turn` |
 | `1` | `-p` ended with any other stop reason, a bad flag, or the harness exited or failed to start (the last harness stderr lines are printed) |
+
+## Diagnostics
+
+`plexar-harness doctor` answers "what is this install talking to, and which credentials can it
+resolve" without printing a secret, so diagnosing a key problem never means running `env | grep`.
+`--json` prints the same report as data; exit 1 means no key resolved, or the rig rejected the one
+that did.
+
+It reports: the resolved rig URL and whether `PLEXAR_RIG_URL` set it; whether the OS credential
+store holds a key; which store the key in use came from (`keyring` or `env`); the rig's verdict on
+it; the non-secret identity fields `/api/me` returns (`key_id`, `label`, `scope`, `products`); and
+each credential and setting variable as `set` or `unset`. With `PLEXAR_BYO_BASE_URL` set it makes
+no keyring lookup and no rig call, matching what the real gate does.
+
+Three rules hold, each from a wrong diagnosis on 2026-12-09:
+
+- A credential is `set` or `unset` only -- never a value, prefix, suffix or length.
+- Liveness is the rig's `authenticated` field from `/api/me`, never an HTTP status. `/api/me`
+  answers 200 for a dead key, and a 401 from `/v1/*` can come from a live credential the gateway
+  refuses on that path, since a delegating credential must name whom the request is for
+  (`X-Plexar-On-Behalf-Of`). A non-200 is reported as no verdict, not as a dead key.
+- Presence, liveness and entitlement are three facts. A non-empty variable proves none of them, and
+  a credential spent only on demand is invisible to any check that does not exercise it.
+
+When the keyring holds a key and `PLEXAR_HARNESS_KEY` is also set, the report says so: the keyring
+wins here and in the desktop app, while `launchKey` on the ACP/Studio path reads the env var only.
+A rotation never reaches a running process either, whose environment block was fixed at spawn, so
+`doctor` reports what this process can see -- run it from a fresh shell after rotating a key.
+
+To make that failure visible rather than silent, every credential line names the store it came from,
+and on Windows `doctor` reads the USER registry scope (`reg query HKCU\Environment`) and compares it
+with its own block. A variable whose two values differ is marked `stale`, and when the key in use
+came from the environment the deployed value is probed as well, so the report carries both verdicts:
+the one about what this process holds and the one about what a new process would inherit. Without
+that, the report reads as a clean bill of health for a key replaced hours earlier -- the shape that
+cost a peer session eleven hours on 2026-12-10.
+
+`doctor` speaks for this host. A credential whose authoritative copy lives on another machine (the
+chat service's key in `/home/len/.plexar-chat/chat.env`) is not read here, and the report's last
+line says so; checking that copy means reading it on the rig, not on this desktop.
 
 ## Updates
 

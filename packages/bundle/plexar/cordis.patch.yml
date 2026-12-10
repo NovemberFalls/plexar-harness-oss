@@ -350,6 +350,23 @@
           - git show
           - git branch
           - git rev-parse
+          # Read-only verbs in the same class as the six above and as the bare `grep` allowed
+          # earlier in this list; each reads the repository and writes nothing. `git -C <dir>` is
+          # deliberately absent: a global option before the verb would let a command read a
+          # repository outside the workspace without asking, which is a reach decision, not a
+          # read-only one.
+          - git grep
+          - git ls-files
+          - git blame
+          - git cat-file
+          - git describe
+          - git shortlog
+          - git worktree list
+          - git stash list
+          - git tag -l
+          - git tag --list
+          - git config --get
+          - git config --list
           - pytest
           - python -m pytest
           - npm test

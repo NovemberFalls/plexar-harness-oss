@@ -28,6 +28,8 @@ pnpm dsh --profile plexar --json "summarize this repo" > events.jsonl
 
 `PLEXAR_RIG_URL` overrides `https://llm.plexar.tech`; `PLEXAR_MODEL` overrides `Qwen/Qwen4-35B-A3B`.
 
+`--patch <file>` layers a cordis overlay over the profile for one run, repeatable, and reaches the profile as `dsh --patch` on all three entry points: the interactive client (`plexar-harness --patch <file>`), `plexar-harness acp --patch <file>`, and `plexar-harness web --patch <file>`. A relative path resolves against the workspace, not the process working directory. Before 0.5.3 only `web` forwarded it: `acp` built its profile arguments as exactly `--profile <name>` and dropped the overlay without an error, and the interactive client's strict `parseArgs` rejected the flag outright, so mounting an overlay meant invoking `apps/cli/lib/bin.js` directly.
+
 ## What is switched off
 
 DeepSeek cloud model + account + web search + telemetry; plugin marketplace;
@@ -38,6 +40,14 @@ skills, plan mode, compaction, subagents, MCP, web fetch.
 
 - `plexar-tool-scaffold` (`src/tool-scaffold.ts`): `toolProfile` (`lean` in the bundle row, from `PLEXAR_TOOL_PROFILE`; `full` restores every tool), `leanDeny`, `repairHints`, `schemaHintMaxChars`. Lean hides the subagent, workflow, goal and job tools; repair hints append the parameter schema to invalid-argument errors.
 - `plexar-workspace-fence` (`src/workspace-fence.ts`): `enabled`, `outside` (`ask` or `deny`), `extraRoots`, `tools`. File tools outside the session workspace ask or are denied in every permission mode; shell tools are not fenced.
+
+  `extraRoots` is the read-root grant, and it ships empty. Each entry is a directory the file tools
+  may read and write without asking, in addition to the session workspace. A headless caller has
+  nobody to answer the prompt `outside: ask` raises, so every path outside the workspace
+  auto-denies: an agent that must read a brief, a source tree or a report directory elsewhere needs
+  those directories named here, through a `--patch` overlay, and needs no harness release to get
+  them. A Windows junction pointing into the workspace is not a substitute: links that alias a
+  granted path to one outside it are refused deliberately (`packages/sandbox/sandbox-local/src/index.ts`).
 
 ## Bring your own endpoint
 
@@ -52,6 +62,39 @@ plexar-harness -p "list the TODOs in this folder"
 ## Eval and timings
 
 `plexar-harness eval` runs `evals/<id>/task.json` tasks and appends a pass-rate line to `~/.dsh/plexar-evals/<date>.jsonl`; `--timings` shows startup phases and per-turn first-token time and rate. Details: `docs/plexar/08-cli.md`.
+
+## Diagnostics (`doctor`)
+
+`plexar-harness doctor` prints the resolved rig URL, which store the key came from, the rig's
+verdict on that key, and which credentials are set. `--json` prints the same report as data. It is
+gate-exempt, so it answers while signed out, and it exists so that diagnosing a key problem never
+means running `env | grep`.
+
+Three rules it keeps, and that anything replacing it must keep:
+
+- A credential is reported `set` or `unset` only -- never a value, prefix, suffix or length.
+- Liveness is the rig's own `authenticated` field from `/api/me`, never an HTTP status. `/api/me`
+  answers 200 for a dead key, and a 401 from `/v1/*` can come from a live credential the gateway
+  refuses on that path (a delegating credential must send `X-Plexar-On-Behalf-Of`). A non-200 is
+  reported as no verdict, not as a dead key.
+- Presence, liveness and entitlement are three separate facts. A variable that is merely non-empty
+  proves none of them, and a credential spent only on demand is invisible to any check that does
+  not exercise it.
+
+When the keyring holds a key and `PLEXAR_HARNESS_KEY` is also set, the report says so: the keyring
+wins here and on the desktop app, while the ACP/Studio launch reads the env var only, so the two
+can disagree. A rotation also never reaches a running process, whose environment block was fixed at
+spawn; `doctor` reports what this process can see, so run it from a fresh shell after rotating.
+
+`doctor` names the store each value came from, and on Windows compares its own environment block
+against the USER registry scope. A process environment block is fixed at spawn, so a long-lived
+process holds whatever was deployed when it started: reading `PLEXAR_HARNESS_KEY` out of it gives a
+true verdict about a key that may no longer be deployed. When the two disagree the report marks the
+variable `stale` and probes the deployed value too, so both answers appear side by side.
+
+`doctor` speaks for this host only. A credential whose authoritative copy lives elsewhere -- the
+chat service reads its key from `/home/len/.plexar-chat/chat.env` on the rig -- is not what this
+reads, and a clean report here says nothing about that copy.
 
 ## Rebase
 
@@ -78,9 +121,35 @@ desktop app's own updater or `https://harness.plexar.tech` instead.
   `node --import file:///C:/Code/Personal/plexar-harness/node_modules/tsx/dist/esm/index.mjs C:/Code/Personal/plexar-harness/apps/cli/src/bin.ts --profile plexar "<task>"`.
 - **`typert-loader` warns "1 entry did not activate"** in source mode because `lib/typert.host.js`
   is unbuilt. Harmless for headless runs; goes away with a built `lib/`.
-- **Rig key.** Off-loopback the rig requires a bearer. `PLEXAR_HARNESS_KEY` is minted (2026-09-22): rig key `key_9dfcca42cccd49db`, label
-  "Plexar Harness", scope guest, models `*`, visible in the plexar-llm console key table.
-  Stored in Len's Windows user env; new shells pick it up, existing ones need a restart.
+- **Rig key.** Off-loopback the rig requires a bearer. `PLEXAR_HARNESS_KEY` holds rig key
+  `key_1531037422da5b5b`, label "lenboord@gmail.com (harness 2)", scope guest, models `*`,
+  visible in the plexar-llm console key table. Stored in Len's Windows USER env; new shells pick
+  it up, existing ones need a restart. Rotated 2026-12-09 after the previous secret was printed
+  in terminal output. This key superseded the earlier shared key `key_9dfcca42cccd49db` ("Plexar
+  Harness"), whose paused-or-revoked state on the rig is recorded in `CONTINUATION.md` and has not
+  been re-verified here.
+- **Rotating the rig key.** `POST https://llm.plexar.tech/api/keys/self/rotate` with the current
+  key as the bearer returns the replacement secret once, as top-level `plaintext`, and needs no
+  owner access. Write it to the USER env var and read the stored value back from a fresh process
+  before trusting it: rotation revokes the old secret immediately, so a failed write with the
+  plaintext still only in a shell variable locks you out. Verify with both endpoints: `/api/me`
+  answers HTTP 200 even for a dead key and reports the real verdict as `authenticated` in the
+  body, while a 401 from `/v1/models` does not mean dead at all. A delegating credential -- one
+  that acts for a user, such as `plexar-chat`'s -- is refused on every `/v1/*` path by design
+  unless it names whom the request is for (`X-Plexar-On-Behalf-Of`), so `curl` always sees 401
+  for one. A key is dead only when `/api/me` reports `authenticated: false`.
+- **The keyring outranks this env var, except on the ACP path.** `resolveKey` in
+  `cli/credentials.mjs` and `resolve_startup_key` in
+  `apps/plexar-desktop/src-tauri/src/main.rs` both read the keyring ("Plexar Harness" / "default")
+  first and fall back to `PLEXAR_HARNESS_KEY` only when the store is empty, so a signed-in
+  terminal client or desktop app is unaffected by an env-var rotation. `launchKey` in
+  `cli/acp-launch.mjs` does **not** consult the keyring: the Studio/ACP launch reads
+  `PLEXAR_HARNESS_KEY` out of its inherited environment and nothing else.
+- **A rotation does not reach already-running processes.** Environment blocks are fixed at spawn,
+  so a Studio (or any other) process started before a rotation still hands its children the old
+  secret, and ACP sessions it launches then fail preflight with `key_rejected`. Restart the
+  spawning process after rotating; the terminal client and desktop app need no restart because
+  they resolve the keyring first.
 - **WireGuard.** The work VPN hijacks `192.168.2.0/24`; if the rig times out, drop the tunnel.
 
 ## Studio (ACP over stdio, contract v2)

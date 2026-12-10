@@ -52,13 +52,15 @@ export function rpcErrorMessage(method, error) {
 
 export class HarnessRuntime extends EventEmitter {
   /**
-   * @param {{workspace: string, profile?: string, env?: Record<string,string>}} options
+   * @param {{workspace: string, profile?: string, env?: Record<string,string>, patches?: string[]}} options
+   *   `patches` are cordis overlay files layered over the profile, in order, as `dsh --patch` takes them.
    */
-  constructor({ workspace, profile = 'plexar-acp', env = {} }) {
+  constructor({ workspace, profile = 'plexar-acp', env = {}, patches = [] }) {
     super();
     this.workspace = resolve(workspace);
     this.profile = profile;
     this.env = env;
+    this.patches = patches;
     this.nextId = 1;
     this.pending = new Map();
     this.stderrTail = [];
@@ -73,7 +75,8 @@ export class HarnessRuntime extends EventEmitter {
   async start() {
     const entry = dshEntry(harnessRoot());
     this.spawnedAt = Date.now();
-    this.child = spawn(process.execPath, [...entry.args, '--profile', this.profile], {
+    const patchArgs = this.patches.flatMap((file) => ['--patch', resolve(this.workspace, file)]);
+    this.child = spawn(process.execPath, [...entry.args, '--profile', this.profile, ...patchArgs], {
       cwd: this.workspace,
       env: { ...process.env, ...entry.env, ...this.env },
       stdio: ['pipe', 'pipe', 'pipe'],

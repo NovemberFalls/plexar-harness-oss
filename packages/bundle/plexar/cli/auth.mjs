@@ -339,4 +339,4 @@ export async function checkGate({ fetchMeFn = fetchMe, resolveKeyFn = resolveKey
 }
 
 /** Commands that skip the entitlement gate. */
-export const GATE_EXEMPT_COMMANDS = new Set(['login', 'logout', 'update']);
+export const GATE_EXEMPT_COMMANDS = new Set(['login', 'logout', 'update', 'doctor']);
