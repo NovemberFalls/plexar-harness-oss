@@ -55,6 +55,10 @@ plexar-harness doctor         report the rig, the key's state and which credenti
 | `--timings` | Show startup phase times and, per turn, first-token time and output rate (also `PLEXAR_HARNESS_TIMINGS=1`). See "Timings". |
 | `--cwd <dir>` | Workspace folder. Default: the current folder. |
 | `--patch <file>` | A cordis overlay layered over the profile for this run, repeatable, resolved against the workspace. Forwarded to the profile as `dsh --patch`, which is also how `plexar-harness acp --patch <file>` and `plexar-harness web --patch <file>` take it. |
+
+An overlay file is a top-level YAML array of loader patch entries, the same grammar as a profile's `cordis.patch.yml` -- not a mapping. A top-level `insert:` key fails the parse outright (`must be a top-level YAML array of loader patch entries`); adding a row is a list item whose key is `insert`, as in `- insert: [{id: ..., name: ...}]`. An entry that carries a bare `id` targets a row that already exists, so an `{id, name, config}` written at top level to add a plugin matches nothing and is skipped with a `patch: entry <id> not found` warning rather than an error.
+
+A patch entry **replaces** each key it names; it does not merge into it (`applyPatches` in `vendor/include/src/index.ts` assigns `target[key] = value`). An overlay that sets one field under `config:` therefore drops every other field of that row's config, including ones a bundle layer supplied. Measured on the `acp` row: an overlay giving only `config.agentName` booted with the overlay's name and lost the row's `provider` and `model`, which reset to their defaults. To change one field, restate the whole `config` block for that row.
 | `-v`, `--version` | Print the bundle version. |
 | `-h`, `--help` | Print usage. |
 

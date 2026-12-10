@@ -30,6 +30,8 @@ pnpm dsh --profile plexar --json "summarize this repo" > events.jsonl
 
 `--patch <file>` layers a cordis overlay over the profile for one run, repeatable, and reaches the profile as `dsh --patch` on all three entry points: the interactive client (`plexar-harness --patch <file>`), `plexar-harness acp --patch <file>`, and `plexar-harness web --patch <file>`. A relative path resolves against the workspace, not the process working directory. Before 0.5.3 only `web` forwarded it: `acp` built its profile arguments as exactly `--profile <name>` and dropped the overlay without an error, and the interactive client's strict `parseArgs` rejected the flag outright, so mounting an overlay meant invoking `apps/cli/lib/bin.js` directly.
 
+An overlay is a top-level YAML array of loader patch entries, and a patch entry replaces each key it names instead of merging into it, so an overlay that sets one field under `config:` drops the rest of that row's config. Grammar and the measured case: `docs/plexar/08-cli.md`.
+
 ## What is switched off
 
 DeepSeek cloud model + account + web search + telemetry; plugin marketplace;
