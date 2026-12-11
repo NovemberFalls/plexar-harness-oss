@@ -1,98 +1,78 @@
-# DeepSeek Harness
+# Plexar Harness
 
 [English](README.md) | 中文
 
-DeepSeek Harness（`dsh`）是由 [DeepSeek AI](https://deepseek.com) 开发的开源 agent harness（智能体框架）。
+Plexar Harness 是一个面向你自己的模型的编码 agent。它可以在终端中运行、在桌面窗口中运行，或通过 ACP 嵌入编辑器，并能与任何兼容 OpenAI 接口的端点对话：既可以是托管的 Plexar 模型，也可以是你自己运行的服务器（vLLM、llama.cpp、Ollama、LM Studio）。
 
-它构建于**一切皆插件**的架构之上，由 [Cordis](https://github.com/cordiverse/cordis) 驱动，其设计参见论文 [_A Programming Paradigm for Spatiotemporal Composability_](https://arxiv.org/abs/2608.25512)。
+官网：[harness.plexar.tech](https://harness.plexar.tech)
 
-文档：[https://deepseek-harness.github.io/deepseek-harness/](https://deepseek-harness.github.io/deepseek-harness/)
+## 下载（Windows）
 
-## 开发者预览
+**[PlexarHarness_0.4.6_x64-setup.exe](https://downloads.plexar.tech/harness/windows/PlexarHarness_0.4.6_x64-setup.exe)** —— 一个安装包，无需任何前置依赖。它内置 Node、安装桌面应用、把 `plexar-harness` 命令加入你的 `PATH`，并在有新版本发布时自我更新。
 
-DeepSeek Harness 处于 _开发者预览_ 阶段，正在快速迭代。**未来将出现破坏兼容性的变更。**
+该安装包尚未进行 Authenticode 签名，因此首次运行时 Windows SmartScreen 会显示「Windows 已保护你的电脑」。请选择**更多信息**，然后选择**仍要运行**。
 
-运行本项目前，请阅读[安全说明](SAFETY.zh.md)。
+在 macOS 与 Linux 上，请从源码运行（见下文）。
 
-<a id="run"></a>
-
-## 运行
-
-### 通过 `npm` 运行
-
-安装 `Node.js`，然后运行：
+## 使用
 
 ```sh
-npx @deepseek-ai/dsh web
+plexar-harness                # interactive session in the current folder
+plexar-harness "fix the failing test"
+plexar-harness -p "task"      # one turn, print the answer, exit
+plexar-harness -c             # resume the newest session here
+plexar-harness web            # browser UI
+plexar-harness eval           # score the model on the built-in task suite
 ```
 
-该命令默认会在 `http://127.0.0.1:3080` 启动 Web UI，本机启动时还会用默认浏览器打开页面。通过 SSH 启动时只打印宿主机 URL，因为本地转发地址由 SSH 客户端或编辑器持有。传入 `--no-open` 可仅运行服务器而不打开浏览器。详见 [Web UI 指南](docs/user/guide/index.zh.md)。
+用 `plexar-harness login` 登录即可使用托管的 Plexar 模型；也可以跳过登录，直接指向你自己的服务器：
+
+```sh
+export PLEXAR_BYO_BASE_URL=http://localhost:8000/v1
+export PLEXAR_BYO_MODEL=Qwen/Qwen3-32B
+export PLEXAR_BYO_API_KEY=...   # only if your server needs one
+plexar-harness
+```
+
+完整命令参考（仅有英文）：[docs/plexar/08-cli.md](docs/plexar/08-cli.md)。
+
+## 它能做什么
+
+- **对小模型友好。** 默认工具集精简，并且无效的工具调用会把该工具的 schema 返回给模型，让它自行纠正。`PLEXAR_TOOL_PROFILE=full` 可恢复全部工具。
+- **先问再执行。** 除非你选择完全访问权限，shell 命令都需要审批；在所有模式下，文件工具在触及工作区之外的任何内容前都会询问。
+- **可度量。** `plexar-harness eval` 在一次性文件夹中运行真实任务并记录分数，让你可以长期比较模型与设置。
+- **可观察。** `--timings` 显示启动时间花在哪里；每一轮都会报告首 token 时间与每秒 token 数。
+- **会话持久。** 每个会话都是磁盘上的一份日志；可以从终端、桌面应用、浏览器界面或 Plexar Studio 恢复它。
+- **Browser Bridge。** 一个 Chrome 扩展，让 agent 读取并操作你指定的浏览器标签页。
 
 <a id="run-from-source"></a>
 
-### 从源码运行
+## 从源码运行
 
-如需从仓库源码运行：
+需要 Node `^22.19 || >=24` 与 pnpm。
 
 ```sh
-git clone https://github.com/deepseek-ai/deepseek-harness.git
-cd deepseek-harness
+git clone https://github.com/NovemberFalls/plexar-harness-oss.git
+cd plexar-harness-oss
 pnpm install
 pnpm run build
-pnpm dsh web
+powershell -File packages/bundle/plexar/profiles/install.ps1   # Windows: profiles + PATH
+plexar-harness
 ```
 
-`pnpm run build` 会准备仓库产物。`pnpm dsh web` 会直接使用这些已构建产物，不会重新构建。
+在 macOS 与 Linux 上，请直接运行启动器：`packages/bundle/plexar/cli/plexar-harness`。
 
-## 社区与支持
+## 文档
 
-- 通过 [GitHub Discussions](https://github.com/deepseek-ai/deepseek-harness/discussions) 提交反馈或 bug 报告。
-- 为你的插件仓库添加 [`dsh-plugin`](https://github.com/topics/dsh-plugin) 话题，便于被发现。
-- 欢迎加入 DeepSeek Harness 企微群：扫码添加企微小助手并填写入群问卷，完成后小助手会邀请你入群。
+- [docs/plexar/](docs/plexar/00-README.md)（仅有英文）：Plexar Harness 的组成方式、它的配置与插件，以及 Studio API。
+- [packages/bundle/plexar/README.md](packages/bundle/plexar/README.md)（仅有英文）：Plexar bundle 及其插件与设置。
 
-<table>
-  <thead>
-    <tr>
-      <th align="center">企微小助手</th>
-      <th align="center">入群问卷</th>
-      <th align="center">微信公众号</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td align="center"><img src="https://cdn.deepseek.com/harness/readme/community-wecom-assistant.png" alt="DeepSeek Harness 企微小助手二维码" width="180" height="180"></td>
-      <td align="center"><a href="https://trtgsjkv6r.feishu.cn/share/base/form/shrcnIt5twSVdLGD52KJBckGCgg"><img src="https://cdn.deepseek.com/harness/readme/community-wecom-survey.png" alt="DeepSeek Harness 入群问卷二维码" width="180" height="180"></a></td>
-      <td align="center"><img src="https://cdn.deepseek.com/harness/readme/community-wechat-official-account.png" alt="DeepSeek Harness 团队微信公众号二维码" width="180" height="180"></td>
-    </tr>
-  </tbody>
-</table>
+## 基于 DeepSeek Harness
 
-## 参与贡献
+Plexar Harness 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`）的一个 fork —— 那是 [DeepSeek AI](https://deepseek.com) 开发、构建于 [Cordis](https://github.com/cordiverse/cordis) 之上的开源「一切皆插件」agent harness。agent 循环、插件架构以及本仓库中的大部分代码都是他们的工作成果，以 MIT 许可发布。感谢 DeepSeek 团队。
 
-参见 [CONTRIBUTING.md](CONTRIBUTING.zh.md)。
+Plexar 自己的新增内容位于 `packages/bundle/plexar/`（一个组合在上游 profile 之上的插件 bundle）、`apps/plexar-desktop/`、`apps/plexar-browser-extension/` 与 `docs/plexar/`。其余部分沿用上游；关于 harness 本身，请参见[上游 README](https://github.com/deepseek-ai/deepseek-harness#readme)及其[文档](https://deepseek-harness.github.io/deepseek-harness/)。运行前请阅读[安全说明](SAFETY.zh.md)。
 
-## 开发
+## 许可
 
-请先阅读[开发指南](docs/development.zh.md)与[架构文档](docs/architecture.zh.md)。
-
-`pnpm run dev:web` 会在一个终端里完成构建、启动，并在源码修改时重建 client bundle；`make help` 列出 Web 与 Desktop 对应的 Make target。完整表格见开发指南的「应用命令」一节。
-
-面向 agent：请遵循 [AGENTS.md](AGENTS.md)。
-
-## 引用
-
-```bibtex
-@misc{deepseek-harness2026,
-  title={DeepSeek Harness: Everything is a Plugin},
-  author={DeepSeek-AI},
-  year={2026},
-  publisher={GitHub},
-  howpublished={\url{https://github.com/deepseek-ai/deepseek-harness}},
-}
-```
-
-## 许可证
-
-[MIT](LICENSE)
-
-第三方依赖及其许可证见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+MIT。DeepSeek 与 Plexar 各自的版权声明见 [LICENSE](LICENSE)。

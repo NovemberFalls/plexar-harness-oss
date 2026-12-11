@@ -660,12 +660,12 @@ for them, and silently discards them**. Two rows therefore claimed a verificatio
 happened. Nothing was wrong with the sender; the receiver was two commits behind, and
 "I sent it" had been allowed to mean "it was recorded".
 
-**A provenance label that can be earned by intent rather than evidence is worse than no
+**A verification label that can be earned by intent rather than evidence is worse than no
 label**, because it launders unverified rows into the verified class and a classifier trained
 across them cannot tell which inputs were checked. `gateway_verified` is claimable only after
 the §10h migration is deployed AND a row has been read back.
 
-Two provenance classes that look identical in the data are one class of silent error.
+Two verification classes that look identical in the data are one class of silent error.
 
 **Normalise `cwd` before grouping on it.** Codex writes `C:/Code/...` and Claude writes
 `C:\Code\...` for the same directory, so a group-by on the raw value splits one repo in two.

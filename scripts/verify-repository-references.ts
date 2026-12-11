@@ -12,7 +12,10 @@ const organizationUrl = new RegExp(`\\bgithub\\.com/${organization}(?![a-z0-9-])
 // The independent kit repository owns the engine source and documentation.
 const kitRepositoryUrl = new RegExp(`\\bgithub\\.com/${organization}/libreoffice-kit(?:\\.git)?(?=/|[^a-zA-Z0-9_.-]|$)`, 'g')
 const commitCandidate = /(?<![a-z0-9])[\da-f]{7,40}(?![a-z0-9])/gi
-const excludedPrefixes = ['vendor/', '.agents/notes/archived/']
+// `docs/plexar/qa/` holds append-only QA ledgers whose build column records the exact commit each
+// result was measured against; a release tag cannot name an unreleased build, and the rows are
+// never edited once written.
+const excludedPrefixes = ['vendor/', '.agents/notes/archived/', 'docs/plexar/qa/']
 const gitOutputLimit = 64 * 1024 * 1024
 
 /** One prohibited reference in a maintained source file. */

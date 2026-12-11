@@ -39,10 +39,17 @@ interface Config {
    * sandbox and approval defaults is used.
    */
   defaultPreset: Volatile<string | undefined>
+  /**
+   * Whether the mounted `ctx.shell` must confine commands. `required` (default) rejects an executor
+   * without a `sandboxMode` at load. `none` declares a composition whose shell runs unconfined and
+   * gates commands through approval instead; the presets' `sandbox` value then governs only the
+   * in-process file tools that read `ctx.sandboxPolicy`.
+   */
+  shellConfinement: 'required' | 'none'
 }
 ```
 
-该服务要求一个施加隔离的 `ctx.shell` 执行器和 `ctx.approval`，配置错误在插件加载时即失败：名为 `custom` 或 `auto` 的配置条目会抛出异常；在不施加隔离的 bash 执行器（没有 `sandboxMode` 能力事实）之上组合同样抛出异常，因为预设捆绑了一个沙箱模式。
+该服务要求 `ctx.approval`，配置错误在插件加载时即失败：名为 `custom` 或 `auto` 的配置条目会抛出异常。在默认的 `shellConfinement: 'required'` 下，在不施加隔离的 bash 执行器（没有 `sandboxMode` 能力事实）之上组合同样抛出异常，因为预设捆绑了一个沙箱模式。设置 `shellConfinement: 'none'` 的组合则声明其 shell 不受隔离地运行、改由 approval 把关命令；此时预设的 `sandbox` 值只影响读取 `ctx.sandboxPolicy` 的进程内文件工具。
 
 ## 固定的当前会话 Auto 注册
 

@@ -177,7 +177,7 @@ Loader 结算后，app-boot 在仅 optional 条目未激活时输出警告。如
 <a id="model-experience"></a>
 ## 模型体验
 
-模型通过此包加载的插件树间接受影响——只有该树贡献模型上下文；唯一贡献模型可见文本的导出 `addHarnessSourceSection`，也只有在消费方启动后调用它时才会产生影响。
+模型通过此包加载的插件树间接受影响——只有该树贡献模型上下文；唯一贡献模型可见文本的导出 `addHarnessSourceSection`，也只有在消费方启动后调用它时才会产生影响。它的文本用调用方传入的 `productName` 参数称呼产品，默认为 `'DeepSeek Harness'`，因此省略该参数时会逐字节重现上游的文本；该值由调用方从自己经校验的 `Config` 字段提供，而不是设在本包内部的隐式默认值。
 
 #### KV Cache 影响
 

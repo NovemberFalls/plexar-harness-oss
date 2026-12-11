@@ -126,7 +126,7 @@ Rules, mirroring §4.9:
    Then break the format once and demand a refusal. An assembler that has never refused
    is untested.
 
-### §4.7a · Instrument provenance and falsification (NEW — the largest addition)
+### §4.7a · Instrument source paths and falsification (NEW — the largest addition)
 
 v5.0 says "gate on a deterministic check, never on a model's opinion." Measured, that is
 necessary and not sufficient. On 2026-09-05:
@@ -145,7 +145,7 @@ necessary and not sufficient. On 2026-09-05:
 
 So, binding:
 
-1. **Print provenance — for every instrument that reads AND every tool that writes.**
+1. **Print the path read — for every instrument that reads AND every tool that writes.**
    Every gate prints the path it read, resolved, before its result; every assembler
    prints the path it wrote. A gate that cannot say what it read has not read anything.
    Both resolve their target **relative to their own location**, never by absolute path,
@@ -474,12 +474,12 @@ for them, and silently discards them**. Two rows therefore claimed a verificatio
 happened. Nothing was wrong with the sender; the receiver was two commits behind, and
 "I sent it" had been allowed to mean "it was recorded".
 
-**A provenance label that can be earned by intent rather than evidence is worse than no
+**A verification label that can be earned by intent rather than evidence is worse than no
 label**, because it launders unverified rows into the verified class and a classifier trained
 across them cannot tell which inputs were checked. `gateway_verified` is claimable only after
 the §10h migration is deployed AND a row has been read back.
 
-Two provenance classes that look identical in the data are one class of silent error.
+Two verification classes that look identical in the data are one class of silent error.
 
 **Normalise `cwd` before grouping on it.** Codex writes `C:/Code/...` and Claude writes
 `C:\Code\...` for the same directory, so a group-by on the raw value splits one repo in two.

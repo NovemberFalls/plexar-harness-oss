@@ -1,17 +1,12 @@
 # 07 — Studio API contract (v3)
 
-The pinned wire between Plexar Studio (`C:\Code\Personal\plexar-studio`) and the Plexar Harness.
-Every behavior below was observed against the live rig on 2026-09-22.
+The pinned wire between Plexar Studio (`C:\Code\Personal\plexar-studio`) and the Plexar Harness. Every behavior below was observed against the live rig on 2026-09-22.
 
 Wire fingerprint: `6531d90f466fa00c`
 
-The fingerprint hashes the upstream ACP surface: its request handlers, config option ids, permission
-option ids and the pinned `@agentclientprotocol/sdk` version. `check_api_drift.py` recomputes it. If it
-moves, the upstream wire changed: re-read `packages/acp/acp/src`, update this doc and the client, then re-pin.
+The fingerprint hashes the upstream ACP surface: its request handlers, config option ids, permission option ids and the pinned `@agentclientprotocol/sdk` version. `check_api_drift.py` recomputes it. If it moves, the upstream wire changed: re-read `packages/acp/acp/src`, update this doc and the client, then re-pin.
 
-**v3 (2026-09-23)** adds the launcher (`plexar-harness acp`), distinct pre-ACP failure exits and `HarnessError.exit_code`/`reason`; the wire is unchanged from v2. **v2 replaced v1.** v1 spoke the SDK JSON-RPC surface, which cannot list, resume, cancel or close a session.
-v2 speaks ACP to the `plexar-acp` profile, which can, so Studio houses harness sessions the way it houses
-Claude Code and Codex sessions.
+**v3 (2026-09-23)** adds the launcher (`plexar-harness acp`), distinct pre-ACP failure exits and `HarnessError.exit_code`/`reason`; the wire is unchanged from v2. **v2 replaced v1.** v1 spoke the SDK JSON-RPC surface, which cannot list, resume, cancel or close a session. v2 speaks ACP to the `plexar-acp` profile, which can, so Studio houses harness sessions the way it houses Claude Code and Codex sessions.
 
 ## Files
 
@@ -88,8 +83,7 @@ After the checks, failures surface on the wire: a rig error during a turn is a J
 
 ### Streamed output
 
-`session/update` notifications arrive for every session in the runtime; filter by `session_id`.
-`Update.kind` is the ACP `sessionUpdate` value. Kinds, with whether a live run has shown them:
+`session/update` notifications arrive for every session in the runtime; filter by `session_id`. `Update.kind` is the ACP `sessionUpdate` value. Kinds, with whether a live run has shown them:
 
 | Kind | Carries |
 |---|---|
@@ -112,11 +106,7 @@ After the checks, failures surface on the wire: a rig error during a turn is a J
 
 ## Approvals
 
-Approval prompts reach Studio only when the sandbox needs to escalate. Under the default
-`workspace-write`, in-workspace edits and commands run without asking, and a `git push --dry-run`
-ran unprompted in testing. Under `read-only` every write asks. Studio chooses the mode per runtime
-through `DSH_PERMISSION_MODE`. The client's default answer is `reject-once`, so a Studio that has not
-wired a prompt fails closed.
+Approval prompts reach Studio only when the sandbox needs to escalate. Under the default `workspace-write`, in-workspace edits and commands run without asking, and a `git push --dry-run` ran unprompted in testing. Under `read-only` every write asks. Studio chooses the mode per runtime through `DSH_PERMISSION_MODE`. The client's default answer is `reject-once`, so a Studio that has not wired a prompt fails closed.
 
 ## What Studio must build
 

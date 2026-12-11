@@ -30,7 +30,6 @@ import {
   parseTranslationPairingManifest,
   partitionGeneratedRegions,
   requiresSourceLanguageSwitcher,
-  isTranslationPairingManifestExcluded,
   isTranslationScopeFile,
   TRANSLATION_SCOPE_GLOB_EXCLUDES,
   translationPairSourcePredicate,
@@ -88,7 +87,7 @@ if (manifestContent === undefined) {
   throw new Error('scripts/translation-pairing.manifest.json is missing from the selected content plane')
 }
 const manifest = parseTranslationPairingManifest(manifestContent.toString('utf8'))
-const isTranslationPairSource = translationPairSourcePredicate(manifest)
+const isTranslationPairSource = translationPairSourcePredicate(manifest, repositoryFileExists)
 
 /**
  * An excluded entry ending in `/` excludes the whole directory. The trailing
@@ -97,7 +96,7 @@ const isTranslationPairSource = translationPairSourcePredicate(manifest)
  * manifest must keep their trailing slash.
  */
 function isExcluded(file: string): boolean {
-  return isTranslationPairingManifestExcluded(file, manifest)
+  return !isTranslationPairSource(translationPairPaths(file).source)
 }
 
 // Enumerate the scope once: the whole corpus, or exactly the named pairs'

@@ -58,9 +58,7 @@ plexar-harness doctor         report the rig, the key's state and which credenti
 
 An overlay file is a top-level YAML array of loader patch entries, the same grammar as a profile's `cordis.patch.yml` -- not a mapping. A top-level `insert:` key fails the parse outright (`must be a top-level YAML array of loader patch entries`); adding a row is a list item whose key is `insert`, as in `- insert: [{id: ..., name: ...}]`. An entry that carries a bare `id` targets a row that already exists, so an `{id, name, config}` written at top level to add a plugin matches nothing and is skipped with a `patch: entry <id> not found` warning rather than an error.
 
-A patch entry **replaces** each key it names; it does not merge into it (`applyPatches` in `vendor/include/src/index.ts` assigns `target[key] = value`). An overlay that sets one field under `config:` therefore drops every other field of that row's config, including ones a bundle layer supplied. Measured on the `acp` row: an overlay giving only `config.agentName` booted with the overlay's name and lost the row's `provider` and `model`, which reset to their defaults. To change one field, restate the whole `config` block for that row.
-| `-v`, `--version` | Print the bundle version. |
-| `-h`, `--help` | Print usage. |
+A patch entry **replaces** each key it names; it does not merge into it (`applyPatches` in `vendor/include/src/index.ts` assigns `target[key] = value`). An overlay that sets one field under `config:` therefore drops every other field of that row's config, including ones a bundle layer supplied. Measured on the `acp` row: an overlay giving only `config.agentName` booted with the overlay's name and lost the row's `provider` and `model`, which reset to their defaults. To change one field, restate the whole `config` block for that row. | `-v`, `--version` | Print the bundle version. | | `-h`, `--help` | Print usage. |
 
 Environment: `PLEXAR_HARNESS_SETTINGS` overrides the settings file path. `PLEXAR_HARNESS_ROOT` selects the harness checkout that runs the profile. By default it is the checkout containing the client. A checkout runs its built `apps/cli/lib/bin.js` when present (`plexar-harness update` rebuilds it; run `pnpm run build` after editing sources), else the TypeScript sources through tsx, which is slower to start; `PLEXAR_HARNESS_SOURCE=1` forces the sources. `NO_COLOR` disables ANSI styling, which is also off when stdout is not a terminal. The rig variables (`PLEXAR_HARNESS_KEY`, `PLEXAR_RIG_URL`, `PLEXAR_MODEL`) pass through to the harness.
 
@@ -202,43 +200,21 @@ Each invocation appends one JSON line, `{model, results: [{id, pass, ms, exit, a
 
 ## Diagnostics
 
-`plexar-harness doctor` answers "what is this install talking to, and which credentials can it
-resolve" without printing a secret, so diagnosing a key problem never means running `env | grep`.
-`--json` prints the same report as data; exit 1 means no key resolved, or the rig rejected the one
-that did.
+`plexar-harness doctor` answers "what is this install talking to, and which credentials can it resolve" without printing a secret, so diagnosing a key problem never means running `env | grep`. `--json` prints the same report as data; exit 1 means no key resolved, or the rig rejected the one that did.
 
-It reports: the resolved rig URL and whether `PLEXAR_RIG_URL` set it; whether the OS credential
-store holds a key; which store the key in use came from (`keyring` or `env`); the rig's verdict on
-it; the non-secret identity fields `/api/me` returns (`key_id`, `label`, `scope`, `products`); and
-each credential and setting variable as `set` or `unset`. With `PLEXAR_BYO_BASE_URL` set it makes
-no keyring lookup and no rig call, matching what the real gate does.
+It reports: the resolved rig URL and whether `PLEXAR_RIG_URL` set it; whether the OS credential store holds a key; which store the key in use came from (`keyring` or `env`); the rig's verdict on it; the non-secret identity fields `/api/me` returns (`key_id`, `label`, `scope`, `products`); and each credential and setting variable as `set` or `unset`. With `PLEXAR_BYO_BASE_URL` set it makes no keyring lookup and no rig call, matching what the real gate does.
 
 Three rules hold, each from a wrong diagnosis on 2026-12-09:
 
 - A credential is `set` or `unset` only -- never a value, prefix, suffix or length.
-- Liveness is the rig's `authenticated` field from `/api/me`, never an HTTP status. `/api/me`
-  answers 200 for a dead key, and a 401 from `/v1/*` can come from a live credential the gateway
-  refuses on that path, since a delegating credential must name whom the request is for
-  (`X-Plexar-On-Behalf-Of`). A non-200 is reported as no verdict, not as a dead key.
-- Presence, liveness and entitlement are three facts. A non-empty variable proves none of them, and
-  a credential spent only on demand is invisible to any check that does not exercise it.
+- Liveness is the rig's `authenticated` field from `/api/me`, never an HTTP status. `/api/me` answers 200 for a dead key, and a 401 from `/v1/*` can come from a live credential the gateway refuses on that path, since a delegating credential must name whom the request is for (`X-Plexar-On-Behalf-Of`). A non-200 is reported as no verdict, not as a dead key.
+- Presence, liveness and entitlement are three facts. A non-empty variable proves none of them, and a credential spent only on demand is invisible to any check that does not exercise it.
 
-When the keyring holds a key and `PLEXAR_HARNESS_KEY` is also set, the report says so: the keyring
-wins here and in the desktop app, while `launchKey` on the ACP/Studio path reads the env var only.
-A rotation never reaches a running process either, whose environment block was fixed at spawn, so
-`doctor` reports what this process can see -- run it from a fresh shell after rotating a key.
+When the keyring holds a key and `PLEXAR_HARNESS_KEY` is also set, the report says so: the keyring wins here and in the desktop app, while `launchKey` on the ACP/Studio path reads the env var only. A rotation never reaches a running process either, whose environment block was fixed at spawn, so `doctor` reports what this process can see -- run it from a fresh shell after rotating a key.
 
-To make that failure visible rather than silent, every credential line names the store it came from,
-and on Windows `doctor` reads the USER registry scope (`reg query HKCU\Environment`) and compares it
-with its own block. A variable whose two values differ is marked `stale`, and when the key in use
-came from the environment the deployed value is probed as well, so the report carries both verdicts:
-the one about what this process holds and the one about what a new process would inherit. Without
-that, the report reads as a clean bill of health for a key replaced hours earlier -- the shape that
-cost a peer session eleven hours on 2026-12-10.
+To make that failure visible rather than silent, every credential line names the store it came from, and on Windows `doctor` reads the USER registry scope (`reg query HKCU\Environment`) and compares it with its own block. A variable whose two values differ is marked `stale`, and when the key in use came from the environment the deployed value is probed as well, so the report carries both verdicts: the one about what this process holds and the one about what a new process would inherit. Without that, the report reads as a clean bill of health for a key replaced hours earlier -- the shape that cost a peer session eleven hours on 2026-12-10.
 
-`doctor` speaks for this host. A credential whose authoritative copy lives on another machine (the
-chat service's key in `/home/len/.plexar-chat/chat.env`) is not read here, and the report's last
-line says so; checking that copy means reading it on the rig, not on this desktop.
+`doctor` speaks for this host. A credential whose authoritative copy lives on another machine (the chat service's key in `/home/len/.plexar-chat/chat.env`) is not read here, and the report's last line says so; checking that copy means reading it on the rig, not on this desktop.
 
 ## Updates
 

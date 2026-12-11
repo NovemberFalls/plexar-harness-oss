@@ -147,9 +147,27 @@ const NON_SOURCE_DIRECTORIES = new Set([
   'vendor',
 ])
 
+/**
+ * Trees the Plexar fork owns outright. Upstream's bilingual contract covers the DeepSeek Harness
+ * corpus; these documents describe Plexar's own surfaces, ship to an English-speaking audience, and
+ * have no Chinese authority to keep equal. A Chinese counterpart added here becomes in scope by
+ * being paired, so the exemption does not block translating one later.
+ */
+const FORK_ENGLISH_ONLY_PREFIXES = [
+  'apps/plexar-browser-extension/',
+  'apps/plexar-desktop/',
+  'docs/plexar/',
+  'packages/bundle/plexar/',
+  'packages/client/ui-brand-plexar/',
+  'packages/client/ui-settings-plexar/',
+  'python/tools/',
+]
+
 /** Glob traversal exclusions corresponding to the non-source path predicate. */
 export const TRANSLATION_SCOPE_GLOB_EXCLUDES = [
   '.agents/notes/archived/**',
+  '**/src-tauri/target/**',
+  'apps/plexar-desktop/src-tauri/plexar-runtime/**',
   '**/node_modules/**',
   '**/lib/**',
   '**/.pnpm-store/**',
@@ -177,6 +195,19 @@ function isTranslationSourceExcluded(file: string): boolean {
     || segment.startsWith('.node-next-types-'))
     || file.startsWith('apps/web/dist/')
     || file.startsWith('python/sdk-runtime/src/deepseek_harness_runtime/runtime/')
+    || file.includes('/src-tauri/target/')
+    || file.startsWith('apps/plexar-desktop/src-tauri/plexar-runtime/')
+}
+
+/**
+ * Whether one path sits in a fork-owned tree with no Chinese counterpart on either side. A path
+ * whose pair exists stays in scope, so adding a translation re-enrols the document.
+ * @param file - Repository-relative path with `/` separators.
+ * @param hasChineseSide - Whether this pair's `.zh.md` side exists.
+ * @returns True when the bilingual contract does not reach the document.
+ */
+export function isForkEnglishOnly(file: string, hasChineseSide: boolean): boolean {
+  return !hasChineseSide && FORK_ENGLISH_ONLY_PREFIXES.some(prefix => file.startsWith(prefix))
 }
 
 /** Whether one discovered Markdown or sidecar path belongs to the bilingual source corpus. */
@@ -224,12 +255,20 @@ export function isTranslationPairingManifestExcluded(
   return manifest.excluded.some(entry => (entry.endsWith('/') ? file.startsWith(entry) : file === entry))
 }
 
-/** Build the active bilingual-source predicate shared by every link consumer. */
+/**
+ * Build the active bilingual-source predicate shared by every link consumer.
+ * @param manifest - The parsed exclusion manifest.
+ * @param fileExists - Reads the selected content plane, so the fork-owned trees stay out of the
+ *   corpus only while they have no Chinese side. Omitted, every fork document is out of scope.
+ * @returns A predicate over repository-relative English paths.
+ */
 export function translationPairSourcePredicate(
   manifest: TranslationPairingManifest,
+  fileExists: (file: string) => boolean = () => false,
 ): (sourcePath: string) => boolean {
   return sourcePath => isTranslationScopeFile(sourcePath)
     && !isTranslationPairingManifestExcluded(sourcePath, manifest)
+    && !isForkEnglishOnly(sourcePath, fileExists(sourcePath.replace(/\.md$/, '.zh.md')))
 }
 
 /**

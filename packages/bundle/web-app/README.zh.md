@@ -49,6 +49,8 @@ dsh --profile web --no-open --port 8080
 | `openBrowser` | `true` | 启动后用默认浏览器打开；SSH 启动会抑制它 |
 | `printUrl` | `true` | 启动时打印 `dsh web:` URL 行 |
 | `surfaceContext` | `true` | 给 agent 提供 GUI 定位上下文，并把 `DSH_WEB_URL` 暴露给其 shell 命令 |
+| `productName` | `'DeepSeek Harness'` | harness-source 与 Web-surface 提示词段落用来称呼本次安装的产品名 |
+| `developerContext` | `true` | 包含开发流程的提示词文本：harness-source checkout 段落，以及 Web-surface 段落中的 HMR / `pnpm run dev:web` / apps/web Vite 语句 |
 | `trustedHosts` | `[]` | 允许从网络访问 GUI 的额外主机 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-web-app)是每个受支持字段及其 JSDoc 的穷尽式真源。
@@ -129,7 +131,7 @@ URL 行与浏览器交接都是就绪信号：监督方一观察到该行就发�
 
 #### 模型看到什么
 
-当 `surfaceContext` 为 true 时，`harness:source` 段落标明磁盘上的 Harness 实现，但不会声称它就是工作目录；全局段落 `app:web-surface`（first-party 顺序 10100，位于可复用指令之后）则向模型说明 GUI：规范的本地 URL、「this page」指代什么、更新约定（重载接收端始终开启；无刷新重载还需要 `pnpm run dev:web` watcher），以及不要启动替代服务器的指令。`DSH_WEB_URL` 还会连同描述出现在受管 bash 环境中，每次调用时从运行中的服务器解析。当它为 false 时，这两个段落和该变量都不会注册。
+当 `surfaceContext` 为 true 时，`harness:source` 段落标明磁盘上的 Harness 实现，但不会声称它就是工作目录；全局段落 `app:web-surface`（first-party 顺序 10100，位于可复用指令之后）则向模型说明 GUI：规范的本地 URL、「this page」指代什么、更新约定（重载接收端始终开启；无刷新重载还需要 `pnpm run dev:web` watcher），以及不要启动替代服务器的指令。`DSH_WEB_URL` 还会连同描述出现在受管 bash 环境中，每次调用时从运行中的服务器解析。当它为 false 时，这两个段落和该变量都不会注册。两个段落都用 `productName` 称呼本次安装，默认为 `'DeepSeek Harness'`；`developerContext`（默认 `true`）则把关开发流程文本：将其关闭会整个去掉 `harness:source` 段落，并从 `app:web-surface` 中去掉 HMR / `pnpm run dev:web` watcher 语句与 apps/web Vite 语句，而保留其余的定位语句（规范的本地 URL、「this page」指代什么，以及不要启动替代服务器的指令）。用户从不是 harness 开发者的部署，应设置 `productName` 并关闭 `developerContext`。
 
 #### Token 影响
 

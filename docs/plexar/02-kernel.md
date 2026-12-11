@@ -118,17 +118,21 @@ API kinds / compat fields (from the llm-pi-ai README config table and prose):
 
 Reasoning efforts: reasoningEfforts declares a model's selectable thinking levels -- each key is a level selectors offer, its value the wire spelling dispatch sends (e.g. max: ultra renames a level for a gateway with its own vocabulary). Omitting the field keeps the installed catalog entry's capability; false declares a non-reasoning model. Example from the README:
 
+```yaml
 reasoningEfforts:
   off:
   high: high
+```
 
 The core reasoning-id type is ReasoningEffortId = Branded<'ReasoningEffortId'>; each adapter owns the ordered set, display names, and optional deployment default via LlmModelReasoningInfo { efforts, defaultEffort? } (docs/subsystems/llm-streaming.md).
 
 retryPolicy: per-profile field; omission uses "normal mode with five retries." Example:
 
+```yaml
 retryPolicy:
   mode: normal
   maxRetries: 3
+```
 
 The core type ResolvedRetryPolicy (docs/subsystems/llm-streaming.md) resolves to an immutable discriminated union: mode: 'normal' carries finite maxRetries, retryableCodes, required initialDelayMs/maxDelayMs/jitterRatio; mode: 'always' carries the same backoff fields with no finite maximum. Retry is provider-owned, executed by the sibling package dsh-llm-retry, not an SDK retry -- "pi-ai SDK retries stay disabled so durable agent steps and llm/retry events own every visible attempt, and direct ctx.llm.stream() calls remain single-attempt" (packages/llm/llm-pi-ai/README.md, Known Limitations).
 

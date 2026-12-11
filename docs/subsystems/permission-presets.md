@@ -39,10 +39,17 @@ interface Config {
    * sandbox and approval defaults is used.
    */
   defaultPreset: Volatile<string | undefined>
+  /**
+   * Whether the mounted `ctx.shell` must confine commands. `required` (default) rejects an executor
+   * without a `sandboxMode` at load. `none` declares a composition whose shell runs unconfined and
+   * gates commands through approval instead; the presets' `sandbox` value then governs only the
+   * in-process file tools that read `ctx.sandboxPolicy`.
+   */
+  shellConfinement: 'required' | 'none'
 }
 ```
 
-The service requires a confining `ctx.shell` executor and `ctx.approval`, and misconfiguration fails at plugin load: configured entries named `custom` or `auto` throw, and composing over a bash executor that does not confine (no `sandboxMode` capability fact) throws because presets bundle a sandbox mode.
+The service requires `ctx.approval`, and misconfiguration fails at plugin load: configured entries named `custom` or `auto` throw. Under the default `shellConfinement: 'required'`, composing over a bash executor that does not confine (no `sandboxMode` capability fact) also throws, because presets bundle a sandbox mode. A composition that sets `shellConfinement: 'none'` declares that its shell runs unconfined and gates commands through approval instead; the preset's `sandbox` value then reaches only the in-process file tools that read `ctx.sandboxPolicy`.
 
 ## Fixed current-session Auto registration
 

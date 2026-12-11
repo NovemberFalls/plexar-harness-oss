@@ -1,5 +1,7 @@
 # Plexar Harness
 
+English | [中文](README.zh.md)
+
 Plexar Harness is a coding agent for your own models. It runs in a terminal, in a desktop window, or embedded in an editor over ACP, and talks to any OpenAI-compatible endpoint: the hosted Plexar models, or a server you run yourself (vLLM, llama.cpp, Ollama, LM Studio).
 
 Website: [harness.plexar.tech](https://harness.plexar.tech)
@@ -42,6 +44,8 @@ Full command reference: [docs/plexar/08-cli.md](docs/plexar/08-cli.md).
 - **Visible.** `--timings` shows where startup time goes; every turn reports time to first token and tokens per second.
 - **Durable sessions.** Every session is a log on disk; resume it from the terminal, the desktop app, the browser UI or Plexar Studio.
 - **Browser Bridge.** A Chrome extension that lets the agent read and drive a browser tab you choose.
+
+<a id="run-from-source"></a>
 
 ## Run from source
 

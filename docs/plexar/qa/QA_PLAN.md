@@ -1,7 +1,9 @@
 # plexar-harness CLI — QA Master
 
 **Round:** 1 · **Under test:** `plexar-harness` terminal client (`packages/bundle/plexar/cli/`)
+
 **Build under test:** `4eb79f03ae` (branch `plexar`) · **Generated:** 2026-09-23
+
 **Authority:** client logic AUTO (proposed by the harness session; no `PLAN.md` grant exists yet, so Len confirms or withdraws it) · terminal visuals OWNER
 
 The ledger of passes is [`QA_PASSED.md`](QA_PASSED.md). This table is the registrar: an item's state is whatever this table says.

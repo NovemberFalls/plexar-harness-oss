@@ -63,7 +63,7 @@ from ._registry import Tool
 #: ══ `MAX_RESULT_CHARS` DOES NOT APPLY HERE, AND NOT FOR THE REASON I WROTE ══
 #: The first version of this row added a declared per-tool ceiling to `Tool` so
 #: `read_file` could return 6,600 characters where every other tool is held to
-#: `MAX_RESULT_CHARS` (4,000). The justification was about PROVENANCE and it was
+#: `MAX_RESULT_CHARS` (4,000). The justification was about WHERE THE TEXT CAME FROM and it was
 #: sound: 4,000 exists because **tool output is hostile input** — `web_search`'s
 #: content comes from the open internet — whereas what comes back here is the
 #: caller's own already-extracted text, the SAME characters
