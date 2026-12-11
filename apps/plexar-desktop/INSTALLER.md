@@ -11,6 +11,7 @@
 3. `scripts/plexar-release/stage-windows-bundle.mjs --node-exe <node.exe>` stages the runtime into `src-tauri/plexar-runtime/` (git-ignored).
 4. `tauri build` (`@tauri-apps/cli` pinned in `build.ps1`, run through `npx`) packages it as an NSIS installer.
 5. Copies the installer to `src-tauri/target/release/bundle/release/PlexarHarness_<version>_x64-setup.exe`, signs it with `tauri signer sign` (`.sig` beside it), writes `src-tauri/target/release/bundle/latest.json` through `scripts/plexar-release/updater-manifest.ts`, and prints the installer's size and SHA-256.
+6. Verifies that signature against `plugins.updater.pubkey` from `tauri.conf.json` through `scripts/plexar-release/verify-updater-signature.ts`, and fails the build when it does not hold. `tauri signer sign` exiting zero proves a signature was produced, not that this build trusts the key that produced it; a release signed with a key the app does not carry installs nowhere and shows no symptom until the manifest is already public. The same script verifies a published release when given a downloaded installer and manifest, so the check that matters can be repeated against what a client actually fetches.
 
 The installer version is `packages/bundle/plexar/package.json`'s `version`; `build.ps1` rewrites `tauri.conf.json`'s `version` to match before building.
 

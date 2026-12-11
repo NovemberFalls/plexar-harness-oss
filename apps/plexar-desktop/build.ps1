@@ -10,6 +10,8 @@
       3. scripts/plexar-release/stage-windows-bundle.mjs  (src-tauri/plexar-runtime/)
       4. tauri build                                      (NSIS installer)
       5. release copy PlexarHarness_<v>_x64-setup.exe, updater signature, latest.json, SHA-256
+      6. scripts/plexar-release/verify-updater-signature.ts  (refuses to finish a release an
+         installed copy would reject: the signature must verify against tauri.conf.json's pubkey)
 
     The installer version is packages/bundle/plexar/package.json's version; tauri.conf.json is
     rewritten to match before building. The updater key and its password are read from
@@ -47,7 +49,7 @@ $Synced = [regex]::new('"version":\s*"[^"]*"').Replace($Conf, ('"version": "' + 
 if ($Synced -ne $Conf) { [IO.File]::WriteAllText($TauriConfPath, $Synced, $Utf8NoBom) }
 Write-Host "Plexar Harness $Version"
 
-Write-Host "== 1/5: pnpm run build =="
+Write-Host "== 1/6: pnpm run build =="
 Push-Location $RepoRoot
 try {
     pnpm run build
@@ -57,7 +59,7 @@ finally {
     Pop-Location
 }
 
-Write-Host "== 2/5: Node $NodeVersion (win-x64) =="
+Write-Host "== 2/6: Node $NodeVersion (win-x64) =="
 $NodeCache = Join-Path $env:TEMP "plexar-harness-node\$NodeVersion"
 New-Item -ItemType Directory -Force -Path $NodeCache | Out-Null
 $NodeZipName = "node-$NodeVersion-win-x64.zip"
@@ -79,7 +81,7 @@ if (-not (Test-Path $NodeExe)) {
 }
 Write-Host "verified $NodeZipName ($Actual)"
 
-Write-Host "== 3/5: staging the runtime =="
+Write-Host "== 3/6: staging the runtime =="
 Push-Location $RepoRoot
 try {
     node scripts/plexar-release/stage-windows-bundle.mjs --node-exe $NodeExe
@@ -89,7 +91,7 @@ finally {
     Pop-Location
 }
 
-Write-Host "== 4/5: tauri build (NSIS) =="
+Write-Host "== 4/6: tauri build (NSIS) =="
 # The build runs WITHOUT the signing key in its environment.
 Push-Location $DesktopDir
 try {
@@ -100,7 +102,7 @@ finally {
     Pop-Location
 }
 
-Write-Host "== 5/5: release copy, updater signature, latest.json =="
+Write-Host "== 5/6: release copy, updater signature, latest.json =="
 $KeyFile = Join-Path $SigningDir 'updater.key'
 $KeyPasswordFile = Join-Path $SigningDir 'updater.key.password'
 foreach ($f in @($KeyFile, $KeyPasswordFile)) {
@@ -131,6 +133,16 @@ Push-Location $RepoRoot
 try {
     node --import tsx/esm scripts/plexar-release/updater-manifest.ts --version $Version --sig $SigFile --out $ManifestPath
     Assert-LastExitCode 'updater-manifest.ts'
+}
+finally {
+    Pop-Location
+}
+
+Write-Host "== 6/6: verify the signature against the pubkey this build ships =="
+Push-Location $RepoRoot
+try {
+    node --import tsx/esm scripts/plexar-release/verify-updater-signature.ts --exe $Installer --manifest $ManifestPath --conf $TauriConfPath
+    Assert-LastExitCode 'verify-updater-signature.ts'
 }
 finally {
     Pop-Location
